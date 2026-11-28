@@ -56,6 +56,32 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
 - The MCP server gains `fit_skeleton`: a language model proposes an equation and gets its
   constants fitted. `verify_equation` never refits.
 
+### Repeated runs: error bars from the runs themselves
+
+An experiment run several times at each setting can hand Kepler the runs and let it make the
+error bars (`kepler.runs`). The scatter of the runs about their own setting's mean is pooled
+over the settings, with its degrees of freedom kept, so the tests use Student's t and F
+instead of the normal and chi-square, which matters when there are few runs.
+
+```python
+import kepler
+
+runs = kepler.summarise(x, y, space="log")   # one row per run; rows grouped by setting
+f = kepler.fit_runs("power", runs)           # the law fitted to the settings' means
+kepler.intervals(f)                          # 95% intervals; an amplitude's on the log scale
+kepler.lack_of_fit(f, runs)                  # the law's shape against the runs' own scatter
+runs.homogeneity()                           # is the scatter the same at every setting?
+
+new = kepler.summarise(x_new, y_new, space="log")
+kepler.heldout_test(f, new)                  # predictions against settings the fit never saw
+```
+
+Why it matters: a setting's own scatter from four runs is off by a factor of 1.6 either way
+one time in ten, and treated as exact it makes a true law fail its held-out test far more often
+than it should. The benchmark (`benchmark/`) measured it: with 3 runs per setting, 16% of the
+time at the 1% level; with `kepler.runs`, 0.9% to 1.1% at every count from 1 to 20 runs
+(a registered run, 2000 questions per cell).
+
 ### Comparing laws, and designing the experiment
 
 - Model comparison is likelihood-based: with absolute sigmas a fit's BIC is chi-square +

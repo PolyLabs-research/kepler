@@ -1,0 +1,53 @@
+# Kepler's benchmark
+
+Two questions, each answered against marks written down before the run that tests them:
+
+1. **Can Kepler's error bars be trusted when there are few runs?** (`calibration.py`) Data are
+   drawn from a known law, so the law is true by construction. Its held-out test should then
+   reject it at the nominal rate, and each constant's 95% interval should hold the true value
+   95% of the time. Counted for six laws, 1 to 20 runs per setting and two spreads, today's way
+   of making error bars beside `kepler.runs`.
+2. **Does Kepler get real data right where the answer is known?** (`realdata.py`, data from
+   `datasets.py`) NIST's 27 certified nonlinear problems; real measurements of laws known from
+   elsewhere (Kepler's third law for the planets and Jupiter's moons, a capacitor's discharge,
+   Newton's cooling, Michaelis and Menten's enzyme law); and three historical series measuring
+   a physical constant whose modern value is known.
+
+```bash
+python benchmark/datasets.py fetch       # download the data, checking every file's checksum
+python benchmark/realdata.py --out benchmark/results/realdata
+python benchmark/calibration.py --salt 1 --replicates 1000 --out benchmark/results/calibration-look
+```
+
+`realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
+per cell on one core.
+
+## The rules
+
+- **Marks first.** `marks.toml` holds the pass marks. Each block is written and committed before
+  the run it judges, and never edited to make a run pass: a failed mark means Kepler needs
+  work. Every run is recorded in `HISTORY.md`, failures included.
+- **What went in was decided before any fit**: real measurements only (NIST's generated
+  problems kept and marked), an answer known independently of the data with its source, and
+  data machine-read from the publisher or a public archive, never typed in. Where the answer
+  holds only approximately, the expected outcome says so in advance (`datasets.py`).
+- **Fresh streams for registered runs.** The calibration's random draws are seeded by a salt;
+  a first look uses salt 1, a registered run a salt no run has used.
+- **Every source is pinned.** `data/sources.json` records each file's URL, size, sha256 and the
+  date it was fetched; fetching again stops if a source has changed.
+
+## What it has shown so far
+
+See `HISTORY.md` for every run. In short, on 2026-11-28:
+
+- The way lattice-lab and research-loop made error bars from a few runs (each setting's own
+  scatter, by the median absolute deviation, taken as exact) makes a true law fail its
+  held-out test at the 1% level 16% of the time with 3 runs per setting, and 5% with 4 or 5.
+  `kepler.runs` (the scatter pooled over settings, with t and F on its degrees of freedom)
+  gives 1.0% to 1.2% at every count from 1 to 20.
+- The 95% interval of a power law's amplitude held the truth as little as 84% of the time when
+  it was an extrapolation; on the log scale (`kepler.intervals`) 93% to 95%.
+- NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
+  loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
+  never checked, so that fits which had not converged were reported as answers. Fixing the
+  last exposed a fourth: a guess helper that threw away right but small starting values.

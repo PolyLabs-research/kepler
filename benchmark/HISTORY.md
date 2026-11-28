@@ -110,3 +110,56 @@ Constants: unchanged from run 1.
 Not fixed, and worth knowing: refine's Jacobian is numerical, and a constant far below 1 makes
 it poor (SciPy's difference step is then larger than the constant). With a good guess this no
 longer matters here; a polish with Kepler's analytic Jacobian after refine would remove it.
+
+### Two expectations not met in the law part (looked at after run 5, exploratory)
+
+- **Capacitor.** Expected: exponential decay to zero, or relaxation with its asymptote near
+  zero. Found: relaxation, with an asymptote of 0.277 V [0.267, 0.288], 192 BIC points ahead
+  of plain exponential decay. The fifty readings cover one second (about 2.3 time constants)
+  and end at 1.24 V, so the asymptote is an extrapolation, but a well-determined one. Why the
+  voltage levels off above zero is not known here (a meter offset, the capacitor's own
+  absorption, or the discharge path are possibilities); the data's documentation does not say.
+  The known answer as stated was too strict, or the data hold something it leaves out.
+- **Puromycin.** Expected: Michaelis-Menten first. The sets have two runs at most
+  concentrations, which the law part ignored, so they were refitted with `kepler.fit_runs`, on
+  both scales. Michaelis-Menten passes the lack-of-fit test against the runs' own scatter
+  (treated: p = 0.79 in log space, 0.45 linear; untreated: 0.37, 0.34), and so does the
+  logarithm (0.96, 0.56; 0.95, 0.82), which still ranks first, by 1.0 to 1.1 BIC points for
+  the treated enzyme and 4.3 to 4.8 for the untreated. Over 0.02 to 1.1 ppm these twelve and
+  eleven points cannot tell the two laws apart. The research-loop's own rule would answer
+  "inconclusive" here, which is the honest answer; "the known law ranks first" asks more of
+  the data than they hold. A score for this part should be whether the known law survives
+  (lack of fit, held-out test) and whether the data could have told it from the others.
+
+## Calibration, registered run, 2026-11-28: PASSED
+
+Salt 2 (a stream no run had used), 2000 questions per cell, the first look's laws, settings and
+spreads, Kepler 679a9f5 with a clean tree, judged against `marks.toml` [calibration], which was
+committed (1a77e2e) before the run. Full result in `results/calibration-registered.md`.
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| reject_1_cell_max | 0.0155 | <= 0.02 | pass |
+| reject_1_mean | 0.0099 | 0.008 to 0.012 | pass |
+| reject_5_cell_max | 0.0590 | <= 0.07 | pass |
+| reject_5_mean | 0.0499 | 0.045 to 0.055 | pass |
+| coverage_cell_min | 0.9360 | >= 0.93 | pass |
+| coverage_mean_min | 0.9494 | >= 0.945 | pass |
+| today_3_runs_reject_1_min | 0.1611 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the six laws and both spreads:
+
+| Runs per setting | 1 | 2 | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| today (lattice-lab, research-loop) | 0.92% | 4.55% | 16.1% | 5.81% | 5.28% | 1.71% | 0.78% |
+| kepler.runs | 0.92% | 0.93% | 1.07% | 0.96% | 1.02% | 1.00% | 1.00% |
+| kepler.runs judged by chi-square | 8.77% | 6.55% | 3.68% | 2.48% | 2.15% | 1.55% | 1.18% |
+
+The last row is the pooled scatter treated as exact: pooling alone halves the trouble at three
+runs, and the F distribution does the rest. The first look (salt 1) is borne out on fresh
+draws. With one run per setting both ways are the same (the scatter about the law, with F).
+
+What this does and does not say: the tests are calibrated when the scatter is normal on the fit
+scale and the same at every setting. Heavy tails, scatter that changes with x, and settings
+that vary beyond their runs were not tried; `Runs.homogeneity()` and `lack_of_fit` are there to
+notice the last two.
