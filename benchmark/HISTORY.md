@@ -220,3 +220,40 @@ mean. Newcomb's two wild runs no longer pull it down: 27.39 [26.09, 28.69] where
 misses the true 33.02 (by 8.7 standard errors: the whole series is off). Michelson's robust
 estimate is his mean (no gross outliers; the error is systematic), and Cavendish's holds the true
 value either way.
+
+## Outlying runs: the robust error's degrees of freedom, registered run, 2026-11-28: PASSED
+
+The registered robust run left one thing: on clean runs the robust test ran a little hot at 3 to
+5 runs per setting (up to 1.5% at the 1% level). The cause, worked out after it: Huber's
+Proposal 2 scale is less steady than a standard deviation, with an asymptotic efficiency of 0.658
+for normal scatter at c = 1.345 (from c; a simulation at 400 runs gives 0.657), so the variance
+built from it is as variable as a pooled variance on 0.658 of its degrees of freedom, and the F
+reference on N - K was too light in the tail. The size of the predicted excess (about 1.9% at 3
+runs, 1.6% at 5, 1.1% at 20) matched what was seen. Change (a7ec01d): robust runs use 0.658
+(N - K) degrees of freedom (`Runs.error_dof`). Looked at on salt 14 (`results/robust-dof-look.md`),
+marks written after that look and before the registered run.
+
+Registered run (salt 15, 2000 questions per cell, Kepler a7ec01d with a clean tree,
+`results/robust-dof-registered.md`), against `marks.toml` [robust_dof]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| robust_reject_1_normal_max | 0.0135 | <= 0.02 | pass |
+| robust_reject_1_cell_max | 0.0230 | <= 0.025 | pass |
+| robust_reject_1_mean | 0.0124 | 0.008 to 0.014 | pass |
+| robust_coverage_cell_min | 0.9400 | >= 0.925 | pass |
+| cost_on_normal_max | 1.0503 | <= 1.06 | pass |
+| gain_on_heavy_tails_mean | 0.6978 | <= 0.8 | pass |
+| plain_wild_reject_1_min | 0.0941 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the three laws, plain / robust:
+
+| Runs per setting | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- |
+| normal scatter | 0.9% / 0.6% | 0.9% / 0.9% | 1.0% / 1.1% | 1.1% / 0.9% | 1.1% / 0.9% |
+| wild runs | 10.7% / 1.7% | 10.8% / 1.9% | 10.3% / 1.3% | 9.8% / 1.1% | 5.5% / 1.1% |
+| t3 scatter | 4.1% / 1.6% | 3.9% / 1.5% | 3.7% / 1.3% | 3.3% / 1.3% | 3.0% / 1.2% |
+
+The price of honest degrees of freedom is width on clean runs: the robust intervals are now 3% to
+5% wider than the plain ones there (t on fewer degrees of freedom), against 0.48 to 0.83 of the
+plain width with wild runs and 0.80 to 0.97 with t3 scatter.

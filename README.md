@@ -97,10 +97,11 @@ kepler.heldout_test(f, new)                  # held-out runs summarised with the
 The held-out runs are summarised with the fit's scale, fixed before they were measured, and
 `heldout_test` refuses runs summarised any other way.
 
-The benchmark measured what it is worth: with 5% of runs wild, plain means make a true law fail
-its held-out test at the 1% level 6% to 11% of the time, robust summaries 1.2% to 2.4%, with
-intervals 0.48 to 0.80 as wide; on clean runs they cost at most 2% in width and run a little
-hot at 3 to 5 runs per setting (up to 1.5% at the 1% level).
+The benchmark measured what it is worth (a registered run): with 5% of runs wild, plain means
+make a true law fail its held-out test at the 1% level 5.5% to 11% of the time and robust
+summaries 1.1% to 1.9%, with intervals 0.48 to 0.83 as wide; with clean runs both are at
+the nominal rate, and robust intervals are 3% to 5% wider. Huber's scale is counted at its
+efficiency, 0.66 of the degrees of freedom of a standard deviation (`Runs.error_dof`).
 
 ### Comparing laws, and designing the experiment
 
