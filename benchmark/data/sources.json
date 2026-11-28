@@ -1,0 +1,260 @@
+{
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html": {
+  "bytes": 5490,
+  "file": "data/raw/planets/earthfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "1b06e3ec31249d063d40d1b38837fac89ddcd2f4b25268b38e8a6d5f413e70ef"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/jupiterfact.html": {
+  "bytes": 11195,
+  "file": "data/raw/planets/jupiterfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "9ac7835ae5387261bc02019a641bbfc8450122ffebebffea5678c3de6c54d0cb"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html": {
+  "bytes": 13261,
+  "file": "data/raw/planets/marsfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "366b0ce9b69cbee370be904956748af954468a41b93dc71a796a986519aa8d74"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/mercuryfact.html": {
+  "bytes": 10878,
+  "file": "data/raw/planets/mercuryfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "170d9f2d2ba7f7ae322c68d473ccb0b35ab94f4b4aca197bf74fe3b7e4e10f3f"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/neptunefact.html": {
+  "bytes": 11071,
+  "file": "data/raw/planets/neptunefact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "4b9166f959be2b507eea77a9eef56f4e5679b693ba75151072a28bb228f44328"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/plutofact.html": {
+  "bytes": 11594,
+  "file": "data/raw/planets/plutofact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "cdf13d454e44e0abf141389a1b0554c48b49fc7b46c9e1feea704b91db8e791f"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/saturnfact.html": {
+  "bytes": 11257,
+  "file": "data/raw/planets/saturnfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "6d09ba010cacef61c8ae1a1ff137b06e5464e99461faf8f32c107419c474d06d"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/uranusfact.html": {
+  "bytes": 10941,
+  "file": "data/raw/planets/uranusfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "02389139f8345a4328fc8f8956012cb72f691c6c7c2854c03c0b2512a063de81"
+ },
+ "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html": {
+  "bytes": 10558,
+  "file": "data/raw/planets/venusfact.html",
+  "retrieved": "2026-11-28",
+  "sha256": "473c61da0bf7188764ec8ae5b12c0fdc9f922bccd9e3f6b47c885fef0723541c"
+ },
+ "https://ssd.jpl.nasa.gov/sats/elem/": {
+  "bytes": 582924,
+  "file": "data/raw/jupiter/elem.html",
+  "retrieved": "2026-11-28",
+  "sha256": "52c7f383c284bc9300fd151758d1df80c43993e3d1b1a1143554430c80032ed5"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/HistData/Cavendish.csv": {
+  "bytes": 516,
+  "file": "data/raw/rdatasets/Cavendish.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "df2d7b063f3bae5fd518e4cc313280d37e14f833dc26a43148ce397bae797c3d"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/newcomb.csv": {
+  "bytes": 401,
+  "file": "data/raw/rdatasets/newcomb.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "fa1289ffe98f14d79cc26758999a4b68f63e6821fc1c0b700be193490bbefb9e"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/Stat2Data/Volts.csv": {
+  "bytes": 747,
+  "file": "data/raw/rdatasets/Volts.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "2d8956d80c0db9bca13bc0be5320611c10d2004172e260723cee56b7f4ead4cd"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/datasets/Puromycin.csv": {
+  "bytes": 487,
+  "file": "data/raw/rdatasets/Puromycin.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "389be46927d2217b13d48b5b9ec56374007a87ea607c8e6f004c17683c427c70"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/datasets/morley.csv": {
+  "bytes": 1283,
+  "file": "data/raw/rdatasets/morley.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "a351aa18c2cc85e25c3f8f2496ac4af35e87c7c0b79304422337f3957df110de"
+ },
+ "https://vincentarelbundock.github.io/Rdatasets/csv/mosaicData/CoolingWater.csv": {
+  "bytes": 2629,
+  "file": "data/raw/rdatasets/CoolingWater.csv",
+  "retrieved": "2026-11-28",
+  "sha256": "7df8d1a2de7f3786756d8d96108f102b33364db426363c304e96dd389431533c"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Bennett5.dat": {
+  "bytes": 7088,
+  "file": "data/raw/nist/Bennett5.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "b34d160605b959c301d13aac6627b693743d32ad98a6c4f830a3f728cdff0f52"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/BoxBOD.dat": {
+  "bytes": 1784,
+  "file": "data/raw/nist/BoxBOD.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "fc44fbed04e3be16df6498e722d4c8aedfd0af210110bc396d9f99acecd77e21"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Chwirut1.dat": {
+  "bytes": 7835,
+  "file": "data/raw/nist/Chwirut1.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "d9a055dfe5af71a8754c00f073ef00f8fed2e3fd1c6fd20cea8fd62d7cc3ed84"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Chwirut2.dat": {
+  "bytes": 3178,
+  "file": "data/raw/nist/Chwirut2.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "c37e5522a34f9a57e18d7d10f8736202eabc0c33b8e7ad0010e618db04b57411"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/DanWood.dat": {
+  "bytes": 2073,
+  "file": "data/raw/nist/DanWood.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "5eae83de8b34e34c631a5738d640183b0628913e728437ae77f066e832186e24"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/ENSO.dat": {
+  "bytes": 6998,
+  "file": "data/raw/nist/ENSO.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "0c644f45b0e586cb1bb0613bad68f63c704efadacd086e768468d33d83f3e5d9"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Eckerle4.dat": {
+  "bytes": 2871,
+  "file": "data/raw/nist/Eckerle4.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "8ec2133b29a0a7cecbfccd51f7c61ee432f73c460bf5ce7106d672642e57a61e"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Gauss1.dat": {
+  "bytes": 8417,
+  "file": "data/raw/nist/Gauss1.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "20d0b85ffc73681ce9bdd69c566e53969a65e0e2192c3de16ad4a1dcfdca6c27"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Gauss2.dat": {
+  "bytes": 8416,
+  "file": "data/raw/nist/Gauss2.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "24fe86801c35c4f86140cced68894e31d73b6ed5738cf698474144f94bae3640"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Gauss3.dat": {
+  "bytes": 8418,
+  "file": "data/raw/nist/Gauss3.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "24842a9e795db59c2c6cbc4c11047f90faedad014f8146faa6b5555259958d6d"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Hahn1.dat": {
+  "bytes": 10053,
+  "file": "data/raw/nist/Hahn1.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "7e885af48e18a222033a66cb22b491f0f5bc761b652142c0d9b28132daf63956"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Kirby2.dat": {
+  "bytes": 6073,
+  "file": "data/raw/nist/Kirby2.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "cbd288dd9d8586ec97ca408277d1a27ef41b19b543c158d594af189de80ae61c"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Lanczos1.dat": {
+  "bytes": 3032,
+  "file": "data/raw/nist/Lanczos1.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "dc7a419a4d7e7c0891e378dcde953a3e5dd273618b64b2cee8301e51577b428a"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Lanczos2.dat": {
+  "bytes": 2689,
+  "file": "data/raw/nist/Lanczos2.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "be1ac732e725ef75298f082bcdedab9e2ee9395ad77d8fad2ef37c95e0421572"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Lanczos3.dat": {
+  "bytes": 2661,
+  "file": "data/raw/nist/Lanczos3.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "bc998624541c49fedee08346ee2c1d495741c4ea1dd15c052d7c743ab3cf0efe"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/MGH09.dat": {
+  "bytes": 2393,
+  "file": "data/raw/nist/MGH09.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "6419da83fd9ab34615769413dc2a6d35b11372f512a9401628a1565067c51d10"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/MGH10.dat": {
+  "bytes": 2421,
+  "file": "data/raw/nist/MGH10.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "a0eb140580fdd6dcf6fba2cbbd81afa598c5226f1e6d702d1313c72a7a6e6fb4"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/MGH17.dat": {
+  "bytes": 3178,
+  "file": "data/raw/nist/MGH17.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "75edb5522ee639794ae1f0d0f4a1e3638e963c6854888b853e1f45cea3c2f4d7"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1a.dat": {
+  "bytes": 1932,
+  "file": "data/raw/nist/Misra1a.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "9d3194d537d9a6bbf92eb819504070923a1885d0191f40b6b3aaeedd130b98e2"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1b.dat": {
+  "bytes": 1924,
+  "file": "data/raw/nist/Misra1b.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "dd27e310f787dcbc2addc50b9f8e5e3b82155f732926898b1858e4d08eead6a8"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1c.dat": {
+  "bytes": 1932,
+  "file": "data/raw/nist/Misra1c.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "012f75aa0ff112afabdff73880e324ab28e2dc267b678537611c403b959dc941"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Misra1d.dat": {
+  "bytes": 1919,
+  "file": "data/raw/nist/Misra1d.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "4dfa39a381a5ffea3e5d9306af1bda9d53bc57226a8e6f0c19af6b9702580481"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Nelson.dat": {
+  "bytes": 7194,
+  "file": "data/raw/nist/Nelson.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "82fe77ef1a79a4441e7af5083680fc5046f9eb29b33bc2f2b76c478ecbe976d7"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Rat42.dat": {
+  "bytes": 1945,
+  "file": "data/raw/nist/Rat42.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "fc97dd1f94fbcb381495065a053e279f23588a9ceb243276f2a2c36c8225985b"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Rat43.dat": {
+  "bytes": 2168,
+  "file": "data/raw/nist/Rat43.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "36f08908d0f09b1d075e3701ca567701535c58ac0d795ff68fb3c04e172c2c5d"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Roszman1.dat": {
+  "bytes": 2573,
+  "file": "data/raw/nist/Roszman1.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "fb526231ae6b02929e3de54e072e259b3d87424089abd4b1015ffb946b1e0ab0"
+ },
+ "https://www.itl.nist.gov/div898/strd/nls/data/LINKS/DATA/Thurber.dat": {
+  "bytes": 3128,
+  "file": "data/raw/nist/Thurber.dat",
+  "retrieved": "2026-11-28",
+  "sha256": "806b8d00a5365eff907561db796fec3af8a26a5f353297d4311fd46ed5b0146f"
+ }
+}

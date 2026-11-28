@@ -1,0 +1,17 @@
+# Pass marks for Kepler's benchmark.
+#
+# Each block is written before the run it judges, and committed first. Never edit a mark to
+# make a run pass: a failed mark means Kepler needs work. A change for a reason of principle is
+# its own commit, saying why, made before the run it applies to. Every run is recorded in
+# benchmark/HISTORY.md, failures included.
+
+[certified]
+# NIST's Statistical Reference Datasets for nonlinear regression: 27 problems, each with
+# certified constants and standard errors to 11 digits. Written 2026-11-28, before the first run.
+#
+# From NIST's second starting values (the nearer ones), on every problem:
+constants_lre = 4.0     # every constant right to 4 significant digits (log relative error)
+stderr_lre = 3.0        # every standard error right to 3
+# From either starting value: a fit whose constants are not right to 4 digits must say so
+# (success False, or ill_conditioned True) instead of returning them as an answer.
+silent_failures = 0

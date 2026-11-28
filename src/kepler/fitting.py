@@ -123,6 +123,12 @@ class Fit:
     link: str = "identity"
     nuisance: Dict[str, float] = field(default_factory=dict)
     nuisance_stderr: Dict[str, float] = field(default_factory=dict)
+    # Set by kepler.runs.fit_runs: the variance of one run on the fit scale (or of one setting's
+    # mean, when noise_unit is "setting"), and the degrees of freedom behind it. predict() uses
+    # a Student-t quantile on error_dof when it is set; None keeps the rule for plain fits.
+    noise_variance: Optional[float] = None
+    error_dof: Optional[float] = None
+    noise_unit: Optional[str] = None
 
     @property
     def n_constants(self) -> int:
@@ -176,6 +182,9 @@ class Fit:
             "link": self.link,
             "nuisance": self.nuisance,
             "nuisance_stderr": self.nuisance_stderr,
+            "noise_variance": self.noise_variance,
+            "error_dof": self.error_dof,
+            "noise_unit": self.noise_unit,
             "ill_conditioned": self.ill_conditioned,
             "success": self.success,
             "message": self.message,
@@ -696,6 +705,55 @@ def predict_covariance(fit_result: Fit, x: XData) -> Tuple[np.ndarray, np.ndarra
     return centre, cov
 
 
+def _quantile(fit_result: Fit, level: float) -> float:
+    """The two-sided `level` quantile a band or interval of this fit uses: Student's t on the
+    error's degrees of freedom (kepler.runs) or on the residual degrees of freedom when the
+    error size was estimated from the scatter, the normal when the errors are known."""
+    error_dof = getattr(fit_result, "error_dof", None)
+    if error_dof is not None:
+        if math.isfinite(error_dof) and error_dof > 0:
+            return float(stats.t.ppf(0.5 + level / 2.0, error_dof))
+        return math.inf if math.isfinite(error_dof) else float(stats.norm.ppf(0.5 + level / 2.0))
+    if fit_result.dof > 0 and not (fit_result.weighted and fit_result.absolute_sigma):
+        return float(stats.t.ppf(0.5 + level / 2.0, fit_result.dof))
+    return float(stats.norm.ppf(0.5 + level / 2.0))
+
+
+@functools.lru_cache(maxsize=1024)
+def _proportional(param_expr: sympy.Expr, symbol: sympy.Symbol) -> bool:
+    """Whether the law is proportional to this constant: f = c g(x, the others)."""
+    try:
+        return sympy.simplify(sympy.diff(param_expr, symbol) * symbol - param_expr) == 0
+    except Exception:  # simplify can fail on unusual expressions; then the plain interval
+        return False
+
+
+def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, float]]:
+    """Each constant's `level` confidence interval, as (low, high).
+
+    Usually value +- q stderr, with the quantile predict() uses. A constant the law is
+    proportional to (an amplitude: the a of a*x**b) in a fit on the log scale is the exception:
+    the data inform log a, not a, so its interval is a exp(+-q stderr / a), which is not
+    symmetric about a and never crosses zero. Where a is an extrapolation (the value at x = 1
+    when the data lie between 8 and 32, say) its error is large and skewed, and the symmetric
+    interval misses the true value far more often than it should."""
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be between 0 and 1 (got {level})")
+    q = _quantile(fit_result, level)
+    log_scale = _link(fit_result) == "log"
+    out: Dict[str, Tuple[float, float]] = {}
+    for name, symbol, value, error in zip(fit_result.param_names, fit_result.param_symbols,
+                                          fit_result.params, fit_result.stderr):
+        if not (math.isfinite(value) and math.isfinite(error)):
+            out[name] = (-math.inf, math.inf)
+        elif log_scale and value > 0 and _proportional(fit_result.param_expression, symbol):
+            spread = q * error / value
+            out[name] = (value * math.exp(-spread), value * math.exp(spread))
+        else:
+            out[name] = (value - q * error, value + q * error)
+    return out
+
+
 def predict(fit_result: Fit, x: Union[float, XData], level: float = 0.95):
     """
     The fitted law at `x` with a `level` confidence band from the constants' covariance:
@@ -716,10 +774,7 @@ def predict(fit_result: Fit, x: Union[float, XData], level: float = 0.95):
     with np.errstate(all="ignore"):
         var = np.einsum("ij,jk,ik->i", g, cov, g) if cov.size else np.zeros(m)
         sd = np.sqrt(np.maximum(var, 0.0))
-    if fit_result.dof > 0 and not (fit_result.weighted and fit_result.absolute_sigma):
-        q = float(stats.t.ppf(0.5 + level / 2.0, fit_result.dof))
-    else:
-        q = float(stats.norm.ppf(0.5 + level / 2.0))
+    q = _quantile(fit_result, level)
     link = _link(fit_result)
     with np.errstate(all="ignore"):
         low, high = centre - q * sd, centre + q * sd
