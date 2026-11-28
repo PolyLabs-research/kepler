@@ -103,6 +103,23 @@ summaries 1.1% to 1.9%, with intervals 0.48 to 0.83 as wide; with clean runs bot
 the nominal rate, and robust intervals are 3% to 5% wider. Huber's scale is counted at its
 efficiency, 0.66 of the degrees of freedom of a standard deviation (`Runs.error_dof`).
 
+### Errors in x
+
+When x is measured with error too, give both:
+
+```python
+f = kepler.fit("power", x, y, sigma=sy, sigma_x=sx, space="log", absolute_sigma=True)
+kepler.effective_sigma(f, x_new, sy_new, sx_new)   # the same errors at held-out points
+```
+
+Each residual is divided by sqrt(sigma^2 + (f'(x) sigma_x)^2), the law's own slope at x carrying
+the x error into y, taken at the constants being fitted. For a straight line that is the
+maximum-likelihood fit with errors in both (what orthogonal distance regression solves); for a
+curved law its first-order form. Leaving x errors out matters: in the benchmark, with x errors
+of 6% a true power law failed its goodness of fit 99% of the time and its intervals held the
+truth 34% of the time; with `sigma_x`, 1.1% and 95%. The slope it gives is centred on the truth
+(median), with the long right tail such slopes have.
+
 ### Comparing laws, and designing the experiment
 
 - Model comparison is likelihood-based: with absolute sigmas a fit's BIC is chi-square +

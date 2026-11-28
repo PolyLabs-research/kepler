@@ -1,0 +1,221 @@
+{
+ "salt": 22,
+ "replicates": 2000,
+ "cells": [
+  {
+   "case": "line",
+   "sx": 0.1,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.018,
+    "gof_5": 0.075,
+    "held_1": 0.0135,
+    "held_5": 0.0625,
+    "coverage": {
+     "a": 0.9355,
+     "b": 0.9365
+    },
+    "slope_bias": 0.0005854129454023567,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.01,
+    "gof_5": 0.054,
+    "held_1": 0.0095,
+    "held_5": 0.046,
+    "coverage": {
+     "a": 0.9435,
+     "b": 0.9455
+    },
+    "slope_bias": 0.0012938920265064384,
+    "fitted": 2000
+   }
+  },
+  {
+   "case": "line",
+   "sx": 0.3,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.119,
+    "gof_5": 0.268,
+    "held_1": 0.0705,
+    "held_5": 0.196,
+    "coverage": {
+     "a": 0.8765,
+     "b": 0.8725
+    },
+    "slope_bias": -0.004874724655571595,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.006,
+    "gof_5": 0.0505,
+    "held_1": 0.0085,
+    "held_5": 0.0475,
+    "coverage": {
+     "a": 0.95,
+     "b": 0.9525
+    },
+    "slope_bias": 0.00147818722236317,
+    "fitted": 2000
+   }
+  },
+  {
+   "case": "line",
+   "sx": 0.6,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.5765,
+    "gof_5": 0.749,
+    "held_1": 0.3705,
+    "held_5": 0.542,
+    "coverage": {
+     "a": 0.677,
+     "b": 0.6985
+    },
+    "slope_bias": -0.019739094752016014,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.0085,
+    "gof_5": 0.0485,
+    "held_1": 0.0105,
+    "held_5": 0.0565,
+    "coverage": {
+     "a": 0.9465,
+     "b": 0.9485
+    },
+    "slope_bias": 0.00565350372852817,
+    "fitted": 2000
+   }
+  },
+  {
+   "case": "power",
+   "sx": 0.01,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.093,
+    "gof_5": 0.222,
+    "held_1": 0.063,
+    "held_5": 0.1775,
+    "coverage": {
+     "a": 0.866,
+     "b": 0.8725
+    },
+    "slope_bias": -7.501916684326981e-06,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.0085,
+    "gof_5": 0.048,
+    "held_1": 0.008,
+    "held_5": 0.049,
+    "coverage": {
+     "a": 0.947,
+     "b": 0.9395
+    },
+    "slope_bias": 5.3051095919812055e-05,
+    "fitted": 2000
+   }
+  },
+  {
+   "case": "power",
+   "sx": 0.03,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.8335,
+    "gof_5": 0.9085,
+    "held_1": 0.605,
+    "held_5": 0.731,
+    "coverage": {
+     "a": 0.568,
+     "b": 0.5535
+    },
+    "slope_bias": -0.000562158323094859,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.005,
+    "gof_5": 0.0435,
+    "held_1": 0.012,
+    "held_5": 0.0525,
+    "coverage": {
+     "a": 0.9535,
+     "b": 0.954
+    },
+    "slope_bias": -1.2415222555861083e-05,
+    "fitted": 2000
+   }
+  },
+  {
+   "case": "power",
+   "sx": 0.06,
+   "replicates": 2000,
+   "ignore": {
+    "gof_1": 0.993,
+    "gof_5": 0.995,
+    "held_1": 0.9055,
+    "held_5": 0.937,
+    "coverage": {
+     "a": 0.3375,
+     "b": 0.342
+    },
+    "slope_bias": -0.001859310117245629,
+    "fitted": 2000
+   },
+   "effective": {
+    "gof_1": 0.0105,
+    "gof_5": 0.049,
+    "held_1": 0.01,
+    "held_5": 0.05,
+    "coverage": {
+     "a": 0.954,
+     "b": 0.9495
+    },
+    "slope_bias": 0.0004188582315591916,
+    "fitted": 2000
+   }
+  }
+ ],
+ "code": {
+  "commit": "150e8ed4cf5e506baa55550dff531535e10fe92b",
+  "dirty": false
+ },
+ "python": "3.12.3",
+ "seconds": 39.443461179733276,
+ "judged": {
+  "passed": false,
+  "checks": {
+   "effective_held_1_max": {
+    "value": 0.012,
+    "op": "<=",
+    "mark": 0.025,
+    "passed": true
+   },
+   "effective_gof_1_max": {
+    "value": 0.0105,
+    "op": "<=",
+    "mark": 0.02,
+    "passed": true
+   },
+   "effective_coverage_min": {
+    "value": 0.9395,
+    "op": ">=",
+    "mark": 0.93,
+    "passed": true
+   },
+   "effective_bias_max": {
+    "value": 0.00565350372852817,
+    "op": "<=",
+    "mark": 0.005,
+    "passed": false
+   },
+   "ignore_large_gof_1_min": {
+    "value": 0.5765,
+    "op": ">=",
+    "mark": 0.3,
+    "passed": true
+   }
+  }
+ }
+}

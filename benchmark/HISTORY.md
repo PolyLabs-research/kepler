@@ -257,3 +257,39 @@ A true law's held-out test at the 1% level, averaged over the three laws, plain 
 The price of honest degrees of freedom is width on clean runs: the robust intervals are now 3% to
 5% wider than the plain ones there (t on fewer degrees of freedom), against 0.48 to 0.83 of the
 plain width with wild runs and 0.80 to 0.97 with t3 scatter.
+
+## Errors in x: first look and registered run, 2026-11-28: FAILED (one mark of five)
+
+`fit(..., sigma_x=...)`: each residual over sqrt(sigma^2 + (f'(x) sigma_x)^2), the law's slope
+taken at the constants being fitted (for a straight line the maximum-likelihood fit with errors
+in both; it agrees with a direct minimisation and with SciPy's ODRPACK to 6e-7). `xerrors.py`
+scores it against leaving the x errors out, for a line on the linear scale and a power law on
+the log scale, one measurement at each of 8 settings with known errors in x and y.
+
+**First look** (salt 21, 1000 questions per cell, `results/xerrors-look.md`): with x errors left
+out a true law failed its goodness of fit at the 1% level up to 55% (line) and 99% (power law) of
+the time, its held-out test up to 38% and 91%, and the constants' 95% intervals held the truth as
+little as 69% and 31% of the time; with the effective variance, fit 0.5% to 1.4%, held-out 0.8%
+to 1.7%, coverage 93.7% to 94.8%.
+
+**Registered run: FAILED** (salt 22, 2000 questions per cell, Kepler 150e8ed with a clean tree,
+`results/xerrors-registered.md`), against `marks.toml` [xerrors]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| effective_held_1_max | 0.0120 | <= 0.025 | pass |
+| effective_gof_1_max | 0.0105 | <= 0.02 | pass |
+| effective_coverage_min | 0.9395 | >= 0.93 | pass |
+| effective_bias_max | 0.0057 | <= 0.005 | **FAIL** |
+| ignore_large_gof_1_min | 0.5765 | >= 0.3 | pass |
+
+The failure: for the line with the largest x errors (0.6 against settings 1.4 apart) the slope's
+mean relative error was +0.57%, against a mark of 0.5% set from the look's +0.27%. Looked at
+after the run, on the registered run's own draws for that cell: the median error is +0.07%, the
+10% trimmed mean +0.32%, the mean +0.57% (Monte Carlo error 0.18%), the largest single error 31%.
+So the effective-variance slope is centred on the truth, and its mean is pulled up by a long
+right tail, the known shape of slopes fitted with errors in both variables; at 0.08 of the
+slope's standard error (7.6%) it does not touch the tests or the intervals, which passed. The
+mark measured the mean, which was the wrong statistic for this estimator; it stays as written,
+and the run stays failed. Leaving the x errors out is biased by any measure: mean -2.0%, median
+-2.4%.
