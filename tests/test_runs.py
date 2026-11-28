@@ -172,3 +172,48 @@ def test_an_amplitude_on_the_log_scale_gets_an_interval_that_holds_the_truth():
                                                    f.value("b") + q * f.error("b")))
     assert symmetric / trials < 0.92
     assert 0.92 <= log_scale / trials <= 0.98
+
+
+def test_robust_summaries_agree_with_plain_ones_on_clean_runs():
+    rng = np.random.default_rng(5)
+    x = np.repeat(np.arange(1.0, 6.0), 1000)
+    plain = summarise(x, rng.normal(0, 0.1, len(x)))
+    robust = summarise(plain.x.repeat(1000), rng.normal(0, 0.1, len(x)), robust=True)
+    assert robust.method == "huber" and robust.scale == pytest.approx(0.1, rel=0.03)
+    # Huber at c = 1.345 keeps 95% of the mean's efficiency: v is about 1.053 s^2.
+    assert robust.variance / robust.scale ** 2 == pytest.approx(1.053, rel=0.02)
+    two = summarise([1.0, 1.0, 2.0, 2.0], [1.0, 3.0, 2.0, 2.5], robust=True)
+    assert two.centre.tolist() == pytest.approx([2.0, 2.25])  # two runs: the mean
+
+
+def test_a_wild_run_moves_the_plain_fit_but_not_the_robust_one():
+    rng = np.random.default_rng(3)
+    x = np.repeat([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 5)
+    y = 2.0 + 0.5 * x + rng.normal(0, 0.1, len(x))
+    y[7] += 5.0  # one wild run at x = 2
+    plain = fit_runs("linear", summarise(x, y))
+    robust = fit_runs("linear", summarise(x, y, robust=True))
+    truth = {"a": 0.5, "b": 2.0}  # the slope and the intercept
+
+    def off(f):
+        return max(abs(f.value(k) - v) / v for k, v in truth.items())
+
+    assert off(robust) < 0.5 * off(plain)
+    assert robust.error("a") < 0.3 * plain.error("a")  # the wild run does not inflate the errors
+    assert robust.robust_scale is not None and plain.robust_scale is None
+
+
+def test_heldout_runs_must_be_summarised_like_the_fit():
+    rng = np.random.default_rng(4)
+    x = np.repeat([1.0, 2.0, 3.0, 4.0, 5.0], 4)
+    y = 1.0 + x + rng.normal(0, 0.1, len(x))
+    robust = fit_runs("linear", summarise(x, y, robust=True))
+    new_x, new_y = [6.0] * 4, 7.0 + rng.normal(0, 0.1, 4)
+    test = heldout_test(robust, summarise(new_x, new_y, robust=True, scale=robust.robust_scale))
+    assert test.tested
+    with pytest.raises(ValueError, match="robust"):
+        heldout_test(robust, summarise(new_x, new_y))
+    with pytest.raises(ValueError, match="robust"):
+        heldout_test(robust, summarise(new_x, new_y, robust=True))  # its own scale, not the fit's
+    with pytest.raises(ValueError, match="plain"):
+        heldout_test(fit_runs("linear", summarise(x, y)), summarise(new_x, new_y, robust=True))

@@ -47,10 +47,26 @@ Lack of fit. With repeated runs a law's shape can also be tested on the fit sett
 F = [sum n_i (mean_i - law_i)^2 / (K - k)] / s^2, distributed F(K - k, nu) when the law is
 right.
 
+Outlying runs. One wild run moves its setting's mean and inflates s. With `robust=True` each
+setting's value is instead a Huber M-estimate of location (runs within c = 1.345 scales of it
+count fully, runs further out by c scales over their distance), with one scale shared by every
+setting and estimated with the locations from the runs' deviations from their own setting's
+location (Huber's "Proposal 2", on N - K degrees of freedom), so that it too depends on no law.
+A setting's value then has variance v / n, where v comes from the sandwich formula
+
+    v = s^2 [sum psi(r / s)^2 / (N - K)] / [mean psi'(r / s)]^2,
+
+which follows the deviations actually seen: about 1.05 s^2 for normal scatter (95% of the
+mean's efficiency) and less than the plain variance when there are outlying runs. The tests use
+the same F and t on N - K degrees of freedom. Runs at held-out settings are summarised with the
+fit's own scale (`summarise(..., robust=True, scale=fit.robust_scale)`), fixed before they were
+measured. With one run per setting there is nothing to be robust with, and the fit is the plain
+one.
+
 What this does not handle. Scatter that changes with x on the fit scale (`Runs.homogeneity`
-tests for it), outlying runs (one wild run moves a mean and inflates s), and settings that
-vary beyond their runs, such as a day-to-day effect shared by every run at one setting: pure
-error cannot see it, and a true law then fails lack of fit and its held-out test.
+tests for it), and settings that vary beyond their runs, such as a day-to-day effect shared by
+every run at one setting: pure error cannot see it, and a true law then fails lack of fit and
+its held-out test.
 """
 from __future__ import annotations
 
@@ -80,6 +96,11 @@ class Runs:
     counts: np.ndarray
     centre: np.ndarray
     within: np.ndarray
+    # "mean", or "huber" (robust=True): then centre holds Huber locations, `scale` the shared
+    # Huber scale and `location_variance` v, so that a setting's value has variance v / n.
+    method: str = "mean"
+    scale: Optional[float] = None
+    location_variance: Optional[float] = None
 
     def __post_init__(self) -> None:
         if self.space not in SPACES:
@@ -120,9 +141,13 @@ class Runs:
 
     @property
     def variance(self) -> Optional[float]:
-        """The pooled variance of one run on the fit scale, or None without repeated runs."""
+        """The variance of one run's worth of a setting's value on the fit scale (a setting's
+        value has variance variance / n), or None without repeated runs. For plain runs it is the
+        pooled variance of one run; for robust runs, v (module docstring)."""
         if self.dof == 0:
             return None
+        if self.method == "huber":
+            return self.location_variance
         return float(np.sum(self.within) / self.dof)
 
     @property
@@ -159,8 +184,10 @@ class Runs:
                            ratio=math.sqrt(largest / smallest))
 
     def subset(self, keep: Union[Sequence[bool], np.ndarray]) -> "Runs":
+        """Some of the settings. Robust runs keep the scale and v of the whole set."""
         rows = np.asarray(keep, dtype=bool)
-        return Runs(self.space, self.x[rows], self.counts[rows], self.centre[rows], self.within[rows])
+        return Runs(self.space, self.x[rows], self.counts[rows], self.centre[rows], self.within[rows],
+                    self.method, self.scale, self.location_variance)
 
     def to_dict(self) -> dict:
         return {
@@ -171,6 +198,8 @@ class Runs:
             "within": self.within.tolist(),
             "variance": self.variance,
             "dof": self.dof,
+            "method": self.method,
+            "scale": self.scale,
         }
 
 
@@ -186,9 +215,61 @@ class Homogeneity:
     ratio: float
 
 
-def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear") -> Runs:
+HUBER_C = 1.345  # 95% of the mean's efficiency when the scatter is normal
+
+
+def _huber_beta(c: float) -> float:
+    """E[min(Z^2, c^2)] for a standard normal Z: what makes Huber's scale match s at the normal."""
+    phi, tail = float(stats.norm.pdf(c)), float(stats.norm.sf(c))
+    return (1.0 - 2.0 * tail) - 2.0 * c * phi + 2.0 * c * c * tail
+
+
+def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional[float],
+           c: float = HUBER_C, tol: float = 1e-12, max_iter: int = 1000):
+    """(locations, scale, v) by Huber's Proposal 2 with locations per setting (module
+    docstring). With `scale` given it is used as it is and only the locations are found."""
+    k = len(counts)
+    n = len(z)
+    dof = n - k
+    m = np.array([np.median(z[index == j]) for j in range(k)])
+    informing = counts[index] >= 2
+    if scale is not None:
+        s = float(scale)
+    else:
+        r = z - m[index]
+        s = float(1.4826 * np.median(np.abs(r[informing]))) if np.any(informing) else 0.0
+        if s <= 0 and dof > 0:
+            s = float(np.sqrt(np.sum(r ** 2) / dof))
+    if not s > 0:
+        return m, 0.0, 0.0
+    beta = _huber_beta(c)
+    for _ in range(max_iter):
+        r = z - m[index]
+        s_new = s if scale is not None else float(np.sqrt(np.sum(np.minimum(r * r, (c * s) ** 2))
+                                                         / (dof * beta)))
+        w = np.minimum(1.0, c * s_new / np.maximum(np.abs(r), 1e-300))
+        m_new = np.bincount(index, weights=w * z, minlength=k) / np.bincount(index, weights=w, minlength=k)
+        done = (np.max(np.abs(m_new - m)) <= tol * s_new) and abs(s_new - s) <= tol * s
+        m, s = m_new, s_new
+        if done:
+            break
+    if dof <= 0:
+        return m, s, 0.0
+    u = (z - m[index]) / s
+    psi = np.clip(u, -c, c)
+    inside = float(np.mean(np.abs(u[informing]) <= c)) if np.any(informing) else 1.0
+    v = s * s * (float(np.sum(psi * psi)) / dof) / max(inside, 1e-12) ** 2
+    return m, s, v
+
+
+def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, robust: bool = False,
+              scale: Optional[float] = None) -> Runs:
     """Runs from one row per run: `x` the setting, `y` what the run measured. Rows with the
-    same x are runs at one setting. In log space every y must be positive."""
+    same x are runs at one setting. In log space every y must be positive.
+
+    robust=True makes each setting's value a Huber location with a shared scale (module
+    docstring); `scale` fixes that scale instead of estimating it, as for runs at held-out
+    settings, which are summarised with the fit's scale."""
     if space not in SPACES:
         raise ValueError(f"space must be one of {SPACES} (got {space!r})")
     xs = np.asarray(x, dtype=np.float64).ravel()
@@ -206,6 +287,13 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear") -> 
     settings, index, counts = np.unique(xs, return_inverse=True, return_counts=True)
     centre = np.bincount(index, weights=ys) / counts
     within = np.bincount(index, weights=(ys - centre[index]) ** 2)
+    if scale is not None and not robust:
+        raise ValueError("a scale is for robust summaries")
+    if robust:
+        locations, s, v = _huber(ys, index, counts, scale)
+        return Runs(space=space, x=settings, counts=counts.astype(np.int64), centre=locations,
+                    within=np.maximum(within, 0.0), method="huber", scale=s if s > 0 else None,
+                    location_variance=v if v > 0 else None)
     return Runs(space=space, x=settings, counts=counts.astype(np.int64), centre=centre,
                 within=np.maximum(within, 0.0))
 
@@ -222,7 +310,8 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, p0: Optional[Sequence[float]] = 
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
         return dataclasses.replace(result, noise_variance=variance, error_dof=float(runs.dof),
-                                   noise_unit="run")
+                                   noise_unit="run",
+                                   robust_scale=runs.scale if runs.method == "huber" else None)
     # No run-to-run scatter to go on: either one run per setting, or repeated runs that all
     # agree (a deterministic experiment). Each setting's mean is one observation, and the
     # scatter about the law stands for its error. With repeats that agree, that scatter belongs
@@ -317,6 +406,13 @@ def heldout_test(fit_result: Fit, new: Runs) -> HeldoutTest:
     if not fit_result.success:
         return HeldoutTest(None, new.settings, None, fit_result.error_dof, "-",
                            note=f"the fit failed: {fit_result.message}")
+    robust = getattr(fit_result, "robust_scale", None)
+    if robust is not None and (new.method != "huber" or new.scale is None
+                               or not math.isclose(new.scale, robust, rel_tol=1e-9)):
+        raise ValueError("the law was fitted to robust summaries: summarise the new runs with "
+                         "robust=True and scale=fit.robust_scale")
+    if robust is None and new.method == "huber":
+        raise ValueError("the law was fitted to plain means: summarise the new runs the same way")
     centre, cov = predict_covariance(fit_result, new.x)
     counts = new.counts if fit_result.noise_unit != "setting" else np.ones(new.settings)
     return heldout_statistic(centre, cov, new.centre, counts, fit_result.noise_variance,

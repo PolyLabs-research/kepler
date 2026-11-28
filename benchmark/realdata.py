@@ -211,6 +211,13 @@ def constant_part() -> list[dict]:
             "inside": bool(low <= spec["true"] <= high), "median": float(np.median(y)),
             "misses_by": (spec["true"] - together.value("a")) / together.error("a"),
         }
+        robust = fit_runs("constant", summarise(np.zeros(len(y)), y, robust=True))
+        r_low, r_high = intervals(robust)["a"]
+        entry["robust"] = {
+            "value": robust.value("a"), "stderr": robust.error("a"), "low": r_low, "high": r_high,
+            "inside": bool(r_low <= spec["true"] <= r_high), "scale": robust.robust_scale,
+            "misses_by": (spec["true"] - robust.value("a")) / robust.error("a"),
+        }
         groups = np.array([r["group"] for r in rows])
         if len(set(groups)) > 1:
             runs = summarise(groups, y)
@@ -284,11 +291,14 @@ def render(result: dict) -> str:
     for r in result["law"]:
         lines.append(f"- **{r['name']}**: {r['expected']}")
     lines += ["", "## Constants measured again and again", "",
-              "| Series | n | True | Mean and 95% interval | Holds the true value | Misses by (standard errors) | Median |",
-              "| --- | --- | --- | --- | --- | --- | --- |"]
+              "| Series | n | True | Mean and 95% interval | Holds it | Misses by (s.e.) | Robust (Huber) and 95% interval | Holds it | Misses by (s.e.) | Median |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in result["constant"]:
+        rb = r.get("robust") or {}
+        robust = (f"{rb['value']:.4g} [{rb['low']:.4g}, {rb['high']:.4g}] | {'yes' if rb['inside'] else 'NO'} | "
+                  f"{rb['misses_by']:+.1f}") if rb else "- | - | -"
         lines.append(f"| {r['name']} | {r['n']} | {r['true']} | {r['mean']:.4g} [{r['low']:.4g}, {r['high']:.4g}] | "
-                     f"{'yes' if r['inside'] else 'NO'} | {r['misses_by']:+.1f} | {r['median']:.4g} |")
+                     f"{'yes' if r['inside'] else 'NO'} | {r['misses_by']:+.1f} | {robust} | {r['median']:.4g} |")
     for r in result["constant"]:
         g = r.get("groups")
         if g:

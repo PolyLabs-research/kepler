@@ -133,6 +133,8 @@ class Fit:
     noise_variance: Optional[float] = None
     error_dof: Optional[float] = None
     noise_unit: Optional[str] = None
+    # Set by fit_runs on robust runs: the shared Huber scale held-out runs must be summarised with.
+    robust_scale: Optional[float] = None
 
     @property
     def n_constants(self) -> int:
@@ -189,6 +191,7 @@ class Fit:
             "noise_variance": self.noise_variance,
             "error_dof": self.error_dof,
             "noise_unit": self.noise_unit,
+            "robust_scale": self.robust_scale,
             "ill_conditioned": self.ill_conditioned,
             "success": self.success,
             "message": self.message,
