@@ -383,11 +383,14 @@ class HeldoutTest:
 def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[float]],
                       observed: Sequence[float], counts: Sequence[float],
                       noise_variance: Optional[float], error_dof: Optional[float],
-                      x: Optional[Sequence[float]] = None) -> HeldoutTest:
+                      x: Optional[Sequence[float]] = None,
+                      variances: Optional[Sequence[float]] = None) -> HeldoutTest:
     """The held-out test from recorded numbers: predictions and their covariance on the fit
     scale, the new settings' means on that scale and their counts, and the noise variance and
     its degrees of freedom from the fit (see the module docstring). `error_dof` None or
-    infinite means the noise variance is known exactly: the chi-square is then used."""
+    infinite means the noise variance is known exactly: the chi-square is then used. `variances`
+    gives each new setting's own variance instead (errors reported with the measurements, or
+    errors in x carried through the law: kepler.fitting.effective_sigma squared)."""
     centre = np.asarray(predicted, dtype=np.float64).ravel()
     cov = np.atleast_2d(np.asarray(covariance, dtype=np.float64))
     means = np.asarray(observed, dtype=np.float64).ravel()
@@ -399,7 +402,11 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
         return HeldoutTest(None, 0, None, error_dof, reference, note="nothing was measured")
     if len(centre) != m or cov.shape != (m, m) or len(n) != m:
         raise ValueError("predictions, covariance, means and counts must agree in size")
-    if noise_variance is None or not math.isfinite(noise_variance) or noise_variance < 0:
+    if variances is not None:  # each new setting's own variance on the fit scale (errors given)
+        own = np.asarray(variances, dtype=np.float64).ravel()
+        if len(own) != m or not np.all(np.isfinite(own)) or np.any(own < 0):
+            raise ValueError("variances: one finite, non-negative value per new setting")
+    elif noise_variance is None or not math.isfinite(noise_variance) or noise_variance < 0:
         return HeldoutTest(None, m, None, error_dof, reference,
                            note="nothing says how uncertain one run is")
     if not known and error_dof <= 0:
@@ -408,7 +415,7 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(cov)) and np.all(np.isfinite(means))):
         return HeldoutTest(None, m, None, error_dof, reference,
                            note="a prediction or a measurement is not finite")
-    total = cov + np.diag(noise_variance / n)
+    total = cov + np.diag(own if variances is not None else noise_variance / n)
     r = means - centre
     d2 = float(r @ np.linalg.lstsq(total, r, rcond=None)[0])
     if known:

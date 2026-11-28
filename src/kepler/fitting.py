@@ -403,6 +403,7 @@ def fit(
     trials: Optional[Union[float, Sequence[float]]] = None,
     exposure: Optional[Union[float, Sequence[float]]] = None,
     censored: Optional[Sequence[bool]] = None,
+    sigma_x: Optional[Union[float, Sequence[float]]] = None,
     absolute_sigma: bool = False,
     inflate: bool = False,
     p0: Optional[Sequence[float]] = None,
@@ -421,6 +422,12 @@ def fit(
         likelihood: "gaussian" (least squares), "binomial" (y successes out of `trials`),
             "poisson" (y counts over `exposure`, default 1) or "censored" (y times, log-normal
             about the law; `censored` marks the rows where y is only a lower bound).
+        sigma_x: the uncertainty of each x (or one for all), for a law of one variable with
+            sigma given too. Each residual is then divided by sqrt(sigma^2 + (f'(x) sigma_x)^2),
+            the law's own slope at x carrying the x error into y (the effective variance), with
+            the slope taken at the constants being fitted, not frozen: for a straight line that
+            is the maximum-likelihood fit with errors in both (what orthogonal distance
+            regression solves), for a curved law its first-order form.
         absolute_sigma: treat sigma as absolute rather than relative (covariance not scaled
             by the reduced chi-square).
         inflate: with absolute_sigma, scale the covariance up by the reduced chi-square when it
@@ -461,6 +468,23 @@ def fit(
     _check_space(space, y_arr)
     weights = _point_weights(sigma, y_arr, space)  # validates sigma
     weighted = sigma is not None
+    if sigma_x is not None:
+        if variables != ("x",):
+            raise ValueError("sigma_x is for a law of one variable")
+        if sigma is None:
+            raise ValueError("sigma_x needs sigma too: the effective variance adds the two")
+        first = fit(skeleton, cols[0], y_arr, sigma=sigma, space=space, absolute_sigma=absolute_sigma,
+                    inflate=inflate, p0=p0, max_nfev=max_nfev)
+        if not first.success:
+            return first
+        params, ill, message, eff = _effective_least_squares(
+            first.param_expression, first.param_symbols, cols[0], y_arr, sigma, sigma_x, space,
+            first.params, max_nfev)
+        expression = _with_values(first.param_expression, first.param_symbols, params)
+        return _gaussian_summary(first.name, first.formula, expression, first.param_expression,
+                                 list(first.param_symbols), params, variables, cols, y_arr, 1.0 / eff,
+                                 space, True, absolute_sigma, inflate, ill or first.ill_conditioned,
+                                 message)
     name, formula, param_expr, symbols, start, problem = _template(skeleton, law, variables, cols, y_arr, p0)
     if problem:
         return _failed(name, formula, n, space, weighted, absolute_sigma, problem, param_expr, symbols, start,
@@ -487,6 +511,73 @@ def fit(
 
     return _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y_arr,
                              weights, space, weighted, absolute_sigma, inflate, ill, message)
+
+
+def _x_step(x: np.ndarray) -> np.ndarray:
+    """A step in x small enough for a central difference and, for x > 0, never past zero."""
+    scale = float(np.ptp(x)) or 1.0
+    return 1e-6 * np.maximum(np.abs(x), 1e-3 * scale)
+
+
+def _effective_parts(value, x, y, sigma_y, sigma_x, space):
+    """(the law on the fit scale, the effective error on the fit scale) as functions of the
+    constants: sqrt(sigma_y^2 + (f'(x) sigma_x)^2), relative in log space."""
+    h = _x_step(x)
+    sy = np.broadcast_to(np.asarray(sigma_y, dtype=np.float64), x.shape).astype(np.float64)
+    sx = np.broadcast_to(np.asarray(sigma_x, dtype=np.float64), x.shape).astype(np.float64)
+    if not (np.all(np.isfinite(sx)) and np.all(sx >= 0)):
+        raise ValueError("sigma_x must be finite and not negative for every point")
+
+    def parts(p):
+        with np.errstate(all="ignore"):
+            f = value([x], p)
+            slope = (value([x + h], p) - value([x - h], p)) / (2.0 * h)
+            if space == "log":
+                return np.log(f), np.sqrt((sy / y) ** 2 + (slope / f * sx) ** 2)
+            return f, np.sqrt(sy ** 2 + (slope * sx) ** 2)
+
+    return parts
+
+
+def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space, start, max_nfev):
+    """The effective-variance fit (fit's sigma_x): (constants, not converged, message, effective
+    errors on the fit scale at the solution). The Jacobian is differenced (three points), which
+    is good to about 1e-10, so the tolerances are 1e-10, not refine.TOLERANCES."""
+    value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(("x",)))
+    parts = _effective_parts(value, x, y, sigma_y, sigma_x, space)
+    target = np.log(y) if space == "log" else y
+    m0, s0 = parts(np.asarray(start, dtype=np.float64))
+    limit = clip_limit((m0 - target) / s0)
+
+    def residuals(p):
+        m, e = parts(p)
+        return bounded((m - target) / e, limit)
+
+    try:
+        sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac="3-point", method="trf",
+                            x_scale="jac", max_nfev=max_nfev, ftol=1e-10, xtol=1e-10, gtol=1e-10)
+    except Exception as exc:
+        _, e0 = parts(np.asarray(start, dtype=np.float64))
+        return [float(v) for v in start], True, f"optimiser failed: {exc}", e0
+    _, eff = parts(sol.x)
+    note = "effective variance with errors in x"
+    if sol.status == 0:
+        return [float(v) for v in sol.x], True, f"{note}; {NOT_CONVERGED}", eff
+    return [float(v) for v in sol.x], False, f"{note}; {sol.message}", eff
+
+
+def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
+    """Each point's error on the fit scale with errors in x carried through the fitted law:
+    sqrt(sigma^2 + (f'(x) sigma_x)^2), relative in log space. For held-out points: their
+    variances (this squared) go to kepler.heldout_statistic."""
+    if tuple(fit_result.variables) != ("x",):
+        raise ValueError("effective_sigma is for a law of one variable")
+    value, _ = _gradient_fn(fit_result.param_expression, fit_result.param_symbols, _variable_symbols(("x",)))
+    xs = np.atleast_1d(np.asarray(x, dtype=np.float64))
+    with np.errstate(all="ignore"):
+        f = value([xs], list(fit_result.params))
+    parts = _effective_parts(value, xs, f, sigma, sigma_x, fit_result.space)
+    return parts(list(fit_result.params))[1]
 
 
 def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):

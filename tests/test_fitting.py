@@ -215,3 +215,68 @@ def test_a_fit_that_runs_out_of_evaluations_says_so():
     for kwargs in ({"p0": [1.0, 1.0]}, {}):
         result = fit("power", x, y + 0.01 * np.sin(x), max_nfev=1, **kwargs)
         assert result.ill_conditioned and "evaluation limit" in result.message
+
+
+def _line_with_errors_in_x(rng, n=15, sx=0.4, sy=0.3):
+    x_true = np.linspace(0.0, 10.0, n)
+    x = x_true + sx * rng.standard_normal(n)
+    y = 1.0 + 0.8 * x_true + sy * rng.standard_normal(n)
+    return x, y, sx, sy
+
+
+def test_errors_in_x_give_the_straight_line_maximum_likelihood():
+    """For a line with errors in both, the maximum-likelihood fit minimises
+    sum (y - a x - b)^2 / (sy^2 + a^2 sx^2), found here by another route (Nelder-Mead)."""
+    from scipy.optimize import minimize
+
+    x, y, sx, sy = _line_with_errors_in_x(np.random.default_rng(2))
+    result = fit("linear", x, y, sigma=sy, sigma_x=sx, absolute_sigma=True)
+
+    def objective(p):
+        return float(np.sum((y - p[0] * x - p[1]) ** 2 / (sy ** 2 + p[0] ** 2 * sx ** 2)))
+
+    best = minimize(objective, [0.8, 1.0], method="Nelder-Mead",
+                    options={"xatol": 1e-12, "fatol": 1e-14, "maxiter": 20000}).x
+    assert result.params == pytest.approx(tuple(best), rel=1e-6)
+    assert result.rss == pytest.approx(objective(best), rel=1e-8)
+    ignoring = fit("linear", x, y, sigma=sy, absolute_sigma=True)
+    assert abs(ignoring.value("a") - best[0]) > 1e-3  # leaving the x errors out changes the answer
+
+
+def test_with_errors_in_x_a_true_line_passes_its_goodness_of_fit_as_often_as_it_should():
+    from scipy import stats
+
+    rng = np.random.default_rng(9)
+    with_x = without = 0
+    trials = 300
+    for _ in range(trials):
+        x, y, sx, sy = _line_with_errors_in_x(rng)
+        a = fit("linear", x, y, sigma=sy, sigma_x=sx, absolute_sigma=True)
+        b = fit("linear", x, y, sigma=sy, absolute_sigma=True)
+        with_x += stats.chi2.sf(a.rss, a.dof) < 0.05
+        without += stats.chi2.sf(b.rss, b.dof) < 0.05
+    assert 0.02 <= with_x / trials <= 0.09
+    assert without / trials > 0.5  # x errors left out: the line looks wrong most of the time
+
+
+def test_errors_in_x_on_the_log_scale_and_at_held_out_points():
+    from kepler import effective_sigma, heldout_statistic
+
+    rng = np.random.default_rng(4)
+    x_true = np.array([2.0, 3.0, 5.0, 8.0, 13.0, 21.0])
+    sx = 0.05 * x_true
+    x = x_true + sx * rng.standard_normal(len(x_true))
+    y = 3.0 * x_true ** 1.5 * (1 + 0.02 * rng.standard_normal(len(x_true)))
+    result = fit("power", x, y, sigma=0.02 * y, sigma_x=sx, space="log", absolute_sigma=True)
+    assert result.success and abs(result.value("b") - 1.5) < 0.1
+    new_x = np.array([30.0, 40.0])
+    sigma_new = 0.02 * 3.0 * new_x ** 1.5
+    eff = effective_sigma(result, new_x, sigma_new, 0.05 * new_x)
+    # on the log scale: sqrt((sigma / f)^2 + (b * 0.05)^2), f the fitted law, b its exponent
+    fitted = result.value("a") * new_x ** result.value("b")
+    assert eff == pytest.approx(np.hypot(sigma_new / fitted, result.value("b") * 0.05), rel=1e-4)
+    centre, cov = predict_covariance(result, new_x)
+    test = heldout_statistic(centre, cov, centre, [1, 1], None, None, variances=eff ** 2)
+    assert test.p == pytest.approx(1.0) and test.reference == "chi2"
+    with pytest.raises(ValueError, match="needs sigma"):
+        fit("power", x, y, sigma_x=sx)

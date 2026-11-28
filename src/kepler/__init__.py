@@ -23,6 +23,7 @@ from kepler.distributions import (
 )
 from kepler.fitting import (
     Fit,
+    effective_sigma,
     fit,
     information,
     intervals,
@@ -82,6 +83,7 @@ __all__ = [
     "compare_distributions",
     "compare_replicates",
     "compare_sharing",
+    "effective_sigma",
     "find_integer_laws",
     "find_invariants",
     "find_xmin",
