@@ -17,6 +17,7 @@ Two questions, each answered against marks written down before the run that test
 python benchmark/datasets.py fetch       # download the data, checking every file's checksum
 python benchmark/realdata.py --out benchmark/results/realdata
 python benchmark/calibration.py --salt 1 --replicates 1000 --out benchmark/results/calibration-look
+python benchmark/robust.py --salt 11 --replicates 1000 --out benchmark/results/robust-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
@@ -47,6 +48,9 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   gives 1.0% to 1.2% at every count from 1 to 20.
 - The 95% interval of a power law's amplitude held the truth as little as 84% of the time when
   it was an extrapolation; on the log scale (`kepler.intervals`) 93% to 95%.
+- With 5% of runs wild, plain means make a true law fail its held-out test at the 1% level 6%
+  to 11% of the time; robust summaries (`robust=True`) 1.2% to 2.4%, with intervals half as
+  wide (a registered run).
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the

@@ -82,6 +82,26 @@ than it should. The benchmark (`benchmark/`) measured it: with 3 runs per settin
 time at the 1% level; with `kepler.runs`, 0.9% to 1.1% at every count from 1 to 20 runs
 (a registered run, 2000 questions per cell).
 
+When a run can go wild (a mis-set instrument, a crashed simulation that still printed a
+number), ask for robust summaries. Each setting's value is then a Huber location (runs within
+1.345 scales count fully, runs further out by less), with one scale shared by every setting and
+estimated with the locations, so it depends on no law:
+
+```python
+runs = kepler.summarise(x, y, space="log", robust=True)
+f = kepler.fit_runs("power", runs)
+new = kepler.summarise(x_new, y_new, space="log", robust=True, scale=f.robust_scale)
+kepler.heldout_test(f, new)                  # held-out runs summarised with the fit's scale
+```
+
+The held-out runs are summarised with the fit's scale, fixed before they were measured, and
+`heldout_test` refuses runs summarised any other way.
+
+The benchmark measured what it is worth: with 5% of runs wild, plain means make a true law fail
+its held-out test at the 1% level 6% to 11% of the time, robust summaries 1.2% to 2.4%, with
+intervals 0.48 to 0.80 as wide; on clean runs they cost at most 2% in width and run a little
+hot at 3 to 5 runs per setting (up to 1.5% at the 1% level).
+
 ### Comparing laws, and designing the experiment
 
 - Model comparison is likelihood-based: with absolute sigmas a fit's BIC is chi-square +

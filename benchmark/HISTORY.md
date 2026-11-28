@@ -163,3 +163,60 @@ What this does and does not say: the tests are calibrated when the scatter is no
 scale and the same at every setting. Heavy tails, scatter that changes with x, and settings
 that vary beyond their runs were not tried; `Runs.homogeneity()` and `lack_of_fit` are there to
 notice the last two.
+
+## Outlying runs: robust summaries, first look and registered run, 2026-11-28
+
+`summarise(..., robust=True)`: each setting's value a Huber location (c = 1.345) with one scale
+shared by every setting (Huber's Proposal 2 on N - K degrees of freedom), the variance from the
+sandwich formula. `robust.py` scores it beside the plain summaries for three laws, 3 to 20 runs
+per setting and three kinds of scatter: normal, wild (5% of runs with ten times the scatter)
+and t3 (heavy tails throughout).
+
+**First look** (salt 11, 1000 questions per cell, `results/robust-look.md`): with wild runs plain
+means made a true law fail its held-out test at the 1% level 5.7% to 13% of the time, robust
+summaries 1.2% to 3.8%, with intervals about half as wide from 8 runs; with t3 scatter plain 2%
+to 4%, robust 0.9% to 2.7%; with normal scatter robust ran a little hot at 3 to 5 runs (1.3% to
+1.9%) and cost at most 1% in width. Huber's small-sample correction of the sandwich (K^2, Robust
+Statistics 1981, sec. 7.6) was then added, and checked on salt 12 at 3 to 5 runs (normal: 1.0%
+to 2.1%; wild: 1.0% to 3.1%). The marks were written after that and before the registered run.
+
+**Registered run: PASSED** (salt 13, 2000 questions per cell, Kepler 642892e with a clean tree,
+`results/robust-registered.md`).
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| robust_reject_1_normal_max | 0.0165 | <= 0.025 | pass |
+| robust_reject_1_cell_max | 0.0280 | <= 0.04 | pass |
+| robust_reject_1_mean | 0.0160 | 0.008 to 0.02 | pass |
+| robust_coverage_cell_min | 0.9335 | >= 0.92 | pass |
+| cost_on_normal_max | 1.0228 | <= 1.05 | pass |
+| gain_on_heavy_tails_mean | 0.6880 | <= 0.8 | pass |
+| plain_wild_reject_1_min | 0.0958 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the three laws:
+
+| Runs per setting | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- |
+| normal scatter: plain | 0.80% | 0.77% | 0.97% | 1.03% | 0.95% |
+| normal scatter: robust | 1.47% | 1.10% | 1.52% | 1.17% | 1.08% |
+| wild runs: plain | 10.9% | 10.7% | 11.1% | 9.4% | 5.8% |
+| wild runs: robust | 2.4% | 2.3% | 1.4% | 1.5% | 1.2% |
+| t3 scatter: plain | 3.6% | 3.6% | 2.9% | 3.9% | 2.7% |
+| t3 scatter: robust | 2.2% | 2.3% | 1.5% | 1.8% | 1.1% |
+
+So: on clean runs robust summaries cost at most 2% in interval width and run a little hot at 3
+to 5 runs (up to about 1.5 times the nominal rate); where runs can go wild they turn a broken
+test (about ten times the nominal rate) into a nearly honest one, with intervals 0.48 to 0.80 of
+the plain ones; and even plain heavy tails make the plain test two to four times too eager. Not
+done: an effective degrees of freedom for the robust scale, which is the likely remaining cause
+of the excess at 3 to 5 runs.
+
+## Real data, run 6, 2026-11-28: certified part PASSED
+
+Kepler 642892e (robust summaries added). `results/realdata-run6.md`. Certified, law and
+constant parts unchanged from run 5; the constant part now gives the robust estimate beside the
+mean. Newcomb's two wild runs no longer pull it down: 27.39 [26.09, 28.69] where the mean is
+26.21 [23.57, 28.85], an interval half as wide, and like every estimator Stigler tried it still
+misses the true 33.02 (by 8.7 standard errors: the whole series is off). Michelson's robust
+estimate is his mean (no gross outliers; the error is systematic), and Cavendish's holds the true
+value either way.
