@@ -47,10 +47,14 @@ from scipy.optimize import least_squares
 from kepler.expression import X
 
 _PENALTY = 1e6
-# Every least-squares fit stops on these tolerances, not SciPy's defaults (1e-8). In a flat
-# valley the sum of squares settles long before the constants: with the defaults NIST's ENSO
-# problem came out with its sum of squares right to 8.5 digits and its constants to 3.1
-# (benchmark/HISTORY.md). 1e-15 is just above double precision's epsilon.
+# A least-squares fit with an analytic Jacobian (kepler.fitting, kepler.joint) stops on these
+# tolerances, not SciPy's defaults (1e-8). In a flat valley the sum of squares settles long
+# before the constants: with the defaults NIST's ENSO problem came out with its sum of squares
+# right to 8.5 digits and its constants to 3.1 (benchmark/HISTORY.md). 1e-15 is just above double
+# precision's epsilon. The fits in this module difference their Jacobian numerically, which is
+# good to about 1e-8 at best (worse for a constant far below 1, where SciPy's step is larger than
+# the constant), so they keep SciPy's defaults: tighter tolerances there cannot be met, and the
+# fit runs to its evaluation limit.
 TOLERANCES = {"ftol": 1e-15, "xtol": 1e-15, "gtol": 1e-15}
 # A residual that is not finite (a law outside its domain) is replaced by a penalty, and a finite
 # one is clipped to the same limit. The limit was an absolute 1e6, which flattened the cost
@@ -384,7 +388,7 @@ def _fit_parametrized(
         return bounded(fit_residuals(params), limit)
 
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs, **TOLERANCES)
+        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"optimiser failed: {exc}")
 
@@ -676,7 +680,7 @@ def refine_ode(
         p_start = np.clip(p0, -bound * (1 - 1e-9), bound * (1 - 1e-9))
 
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs, **TOLERANCES)
+        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
     except Exception as exc:
         out.update(rmse=_as_float(rmse0), r2=_as_float(r_squared(pred0, y)),
                    message=f"optimiser failed: {exc}")
