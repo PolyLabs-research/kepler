@@ -1,0 +1,119 @@
+# Pass marks for Kepler's benchmark.
+#
+# Each block is written before the run it judges, and committed first. Never edit a mark to
+# make a run pass: a failed mark means Kepler needs work. A change for a reason of principle is
+# its own commit, saying why, made before the run it applies to. Every run is recorded in
+# benchmark/HISTORY.md, failures included.
+
+[certified]
+# NIST's Statistical Reference Datasets for nonlinear regression: 27 problems, each with
+# certified constants and standard errors to 11 digits. Written 2026-11-28, before the first run.
+#
+# From NIST's second starting values (the nearer ones), on every problem:
+constants_lre = 4.0     # every constant right to 4 significant digits (log relative error)
+stderr_lre = 3.0        # every standard error right to 3
+# From either starting value: a fit whose constants are not right to 4 digits must say so
+# (success False, or ill_conditioned True) instead of returning them as an answer.
+silent_failures = 0
+
+[calibration]
+# benchmark/calibration.py, registered run: salt 2 (a stream no run has used), 2000 questions
+# per cell, the laws, settings, runs per setting and spreads of the first look (salt 1, whose
+# results are in results/calibration-look.md). Written 2026-11-28, after the look and before the
+# registered run. Each mark is for the new method (kepler.runs) unless it says otherwise.
+#
+# A true law's held-out test at the 1% level. In every cell at most 2%: 1% plus the Monte Carlo
+# allowance for the largest of 84 cells of 2000 (about 0.6%) and a little for the laws that are
+# not linear in their constants on the log scale. Averaged over the cells, within 0.2% of 1%
+# (the mean's own Monte Carlo error is 0.02%).
+reject_1_cell_max = 0.02
+reject_1_mean_low = 0.008
+reject_1_mean_high = 0.012
+# The same at the 5% level.
+reject_5_cell_max = 0.07
+reject_5_mean_low = 0.045
+reject_5_mean_high = 0.055
+# Each constant's 95% interval (kepler.intervals) holds the true value: in every cell and for
+# every constant at least 93% (0.95 less the allowance for the smallest of 132 at 2000, about
+# 1.5%, and a little for the nonlinear laws); averaged over all of them at least 94.5%.
+coverage_cell_min = 0.93
+coverage_mean_min = 0.945
+# Today's method (lattice-lab's and research-loop's), the claim the look made about it: with 3
+# runs per setting a true law fails its test at the 1% level at least five times as often as it
+# should, averaged over the laws and spreads (the look gave 16%).
+today_3_runs_reject_1_min = 0.05
+
+[robust]
+# benchmark/robust.py, registered run: salt 13 (no run has used it), 2000 questions per cell, the
+# laws, runs per setting and kinds of scatter of the first look (salt 11, results/robust-look.md),
+# with Huber's small-sample correction, which was added after the look and checked on salt 12 at
+# 3 to 5 runs. Written 2026-11-28, before the registered run. The robust method unless it says
+# otherwise.
+#
+# A true law's held-out test at the 1% level. With normal scatter, at most 2.5% in every cell (the
+# look's worst was 1.9%, uncorrected; robust summaries are known to run a little hot at 3 to 5
+# runs, and this bounds how hot). With any scatter, at most 4% in every cell, where the plain
+# method's wild cells reached 13%; averaged over all 45 cells, between 0.8% and 2%.
+robust_reject_1_normal_max = 0.025
+robust_reject_1_cell_max = 0.04
+robust_reject_1_mean_low = 0.008
+robust_reject_1_mean_high = 0.02
+# Each constant's 95% interval holds the true value at least 92% of the time in every cell.
+robust_coverage_cell_min = 0.92
+# What it costs and saves, by the median width of the exponent's interval, robust over plain:
+# with normal scatter at most 1.05 in every cell (Huber keeps 95% of the mean's efficiency);
+# with wild or t3 scatter at 5 runs or more, at most 0.8 on average (the look: 0.66).
+cost_on_normal_max = 1.05
+gain_runs_min = 5
+gain_on_heavy_tails_mean = 0.8
+# The plain method, the claim the look made about it: with wild runs a true law fails its test
+# at the 1% level at least five times as often as it should, averaged over the wild cells.
+plain_wild_reject_1_min = 0.05
+
+[robust_dof]
+# benchmark/robust.py, registered run of the robust summaries with their error's degrees of
+# freedom set to the efficiency of Huber's scale times N - K (0.66 at c = 1.345;
+# kepler.runs.huber_scale_efficiency), the change made after [robust]'s registered run. Salt 15
+# (no run has used it), 2000 questions per cell. The look that led to these marks used salt 14
+# (results/robust-dof-look.md). Written 2026-11-28, before the registered run. The robust method
+# unless it says otherwise.
+#
+# A true law's held-out test at the 1% level: with normal scatter at most 2% in every cell (1%,
+# plus the Monte Carlo allowance for the largest of 15 cells of 2000, about 0.6%, and a little
+# for the nonlinear law); with any scatter at most 2.5% in every cell; averaged over the 45
+# cells between 0.8% and 1.4% (the look: 1.16%).
+robust_reject_1_normal_max = 0.02
+robust_reject_1_cell_max = 0.025
+robust_reject_1_mean_low = 0.008
+robust_reject_1_mean_high = 0.014
+# Each constant's 95% interval holds the true value at least 92.5% of the time in every cell.
+robust_coverage_cell_min = 0.925
+# The cost on clean runs is now the t quantile on fewer degrees of freedom: at most 6% wider than
+# plain in every cell (at 3 runs per setting t on 9 against t on 14 is 5% wider); with wild or t3
+# scatter at 5 runs or more, at most 0.8 of the plain width on average (the look: 0.68).
+cost_on_normal_max = 1.06
+gain_runs_min = 5
+gain_on_heavy_tails_mean = 0.8
+# The plain method with wild runs, as before: at least five times the nominal rate on average.
+plain_wild_reject_1_min = 0.05
+
+[xerrors]
+# benchmark/xerrors.py, registered run: salt 22 (no run has used it), 2000 questions per cell,
+# the cases and sizes of the first look (salt 21, results/xerrors-look.md). Written 2026-11-28,
+# after the look and before the registered run. The effective variance (fit's sigma_x) unless it
+# says otherwise.
+#
+# A true law at the 1% level: its held-out test fails at most 2.5% of the time in every cell
+# (the look's worst was 1.7%, the line with the largest x errors; 1% plus the Monte Carlo
+# allowance for the largest of 6 cells of 2000 and some for the first-order approximation), and
+# its goodness of fit at most 2%.
+effective_held_1_max = 0.025
+effective_gof_1_max = 0.02
+# Each constant's 95% interval holds the true value at least 93% of the time in every cell.
+effective_coverage_min = 0.93
+# The slope's or exponent's mean relative error at most 0.5% in every cell (the look: 0.27%).
+effective_bias_max = 0.005
+# Leaving the x errors out, the claim the look made: with the largest x errors a true law fails
+# its goodness of fit at the 1% level at least 30% of the time, in both cases (the look: 55% and
+# 99%).
+ignore_large_gof_1_min = 0.3

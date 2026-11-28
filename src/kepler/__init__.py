@@ -21,12 +21,32 @@ from kepler.distributions import (
     fit_distribution,
     goodness_of_fit,
 )
-from kepler.fitting import Fit, fit, information, parse_skeleton, predict, predict_covariance
+from kepler.fitting import (
+    Fit,
+    effective_sigma,
+    fit,
+    information,
+    intervals,
+    parse_skeleton,
+    predict,
+    predict_covariance,
+)
 from kepler.integer_laws import IntegerLaw, find_integer_laws
 from kepler.invariants import Invariant, Invariants, find_invariants
 from kepler.joint import GroupFit, Sharing, compare_sharing, fit_groups
 from kepler.laws import FSS_LAWS, GROWTH_LAWS, LAWS, PROBABILITY_LAWS, TIME_LAWS, Law, get_law
 from kepler.replicates import ReplicateComparison, ReplicateFit, compare_replicates, fit_replicates
+from kepler.runs import (
+    HeldoutTest,
+    Homogeneity,
+    LackOfFit,
+    Runs,
+    fit_runs,
+    heldout_statistic,
+    heldout_test,
+    lack_of_fit,
+    summarise,
+)
 from kepler.ranking import MIN_R2, OCCAM_WINDOW, RankEntry, Ranking, bic, occam_order, rank
 
 __version__ = "0.1.0"
@@ -39,10 +59,13 @@ __all__ = [
     "Fit",
     "GROWTH_LAWS",
     "GroupFit",
+    "HeldoutTest",
+    "Homogeneity",
     "IntegerLaw",
     "Invariant",
     "Invariants",
     "KNOWN",
+    "LackOfFit",
     "LAWS",
     "Law",
     "MIN_R2",
@@ -52,6 +75,7 @@ __all__ = [
     "Ranking",
     "ReplicateComparison",
     "ReplicateFit",
+    "Runs",
     "Separation",
     "Sharing",
     "TIME_LAWS",
@@ -59,6 +83,7 @@ __all__ = [
     "compare_distributions",
     "compare_replicates",
     "compare_sharing",
+    "effective_sigma",
     "find_integer_laws",
     "find_invariants",
     "find_xmin",
@@ -66,15 +91,21 @@ __all__ = [
     "fit_distribution",
     "fit_groups",
     "fit_replicates",
+    "fit_runs",
     "get_law",
     "goodness_of_fit",
+    "heldout_statistic",
+    "heldout_test",
     "identify",
     "identify_fit",
     "information",
+    "intervals",
+    "lack_of_fit",
     "occam_order",
     "parse_skeleton",
     "predict",
     "predict_covariance",
     "rank",
     "separation",
+    "summarise",
 ]

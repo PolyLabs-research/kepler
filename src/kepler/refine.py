@@ -47,6 +47,37 @@ from scipy.optimize import least_squares
 from kepler.expression import X
 
 _PENALTY = 1e6
+# A least-squares fit with an analytic Jacobian (kepler.fitting, kepler.joint) stops on these
+# tolerances, not SciPy's defaults (1e-8). In a flat valley the sum of squares settles long
+# before the constants: with the defaults NIST's ENSO problem came out with its sum of squares
+# right to 8.5 digits and its constants to 3.1 (benchmark/HISTORY.md). 1e-15 is just above double
+# precision's epsilon. The fits in this module difference their Jacobian numerically, which is
+# good to about 1e-8 at best (worse for a constant far below 1, where SciPy's step is larger than
+# the constant), so they keep SciPy's defaults: tighter tolerances there cannot be met, and the
+# fit runs to its evaluation limit.
+TOLERANCES = {"ftol": 1e-15, "xtol": 1e-15, "gtol": 1e-15}
+# A residual that is not finite (a law outside its domain) is replaced by a penalty, and a finite
+# one is clipped to the same limit. The limit was an absolute 1e6, which flattened the cost
+# wherever a law's residuals are larger than that: NIST's MGH10 has residuals of 1.7e7 at its
+# first start, the optimiser saw no slope, stopped, and the fit was reported a success. It is
+# now a thousand times the largest residual at the starting values (1e6 at least, as before,
+# and never past 1e150, where a square would overflow).
+_LIMIT = 1e150
+NOT_CONVERGED = "stopped at the evaluation limit before converging"
+
+
+def clip_limit(start_residuals) -> float:
+    """The limit residuals are clipped to, from the residuals at the starting values."""
+    r = np.asarray(start_residuals, dtype=np.float64)
+    finite = np.abs(r[np.isfinite(r)])
+    largest = float(np.max(finite)) if finite.size else 0.0
+    return float(min(_LIMIT, max(_PENALTY, 1e3 * largest)))
+
+
+def bounded(residuals, limit: float) -> np.ndarray:
+    """Residuals clipped to +-limit, and a non-finite residual replaced by the limit."""
+    r = np.asarray(residuals, dtype=np.float64)
+    return np.where(np.isfinite(r), np.clip(r, -limit, limit), limit)
 ILL_CONDITIONED_RATIO = 10.0     # top-level term rms / signal rms (legit sums stay well below)
 ILL_CONDITIONED_COND = 1e12      # Jacobian condition number at the solution
 AR_STATIONARY_MARGIN = 0.99      # max characteristic-root modulus for a stationary AR
@@ -346,15 +377,15 @@ def _fit_parametrized(
     if cost0 == 0.0:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, "already exact")
 
-    def residuals(params: np.ndarray) -> np.ndarray:
-        res = fit_residuals(params)
-        return np.where(np.isfinite(res), np.clip(res, -_PENALTY, _PENALTY), _PENALTY)
-
     p_start = np.asarray(p0, dtype=np.float64)
     kwargs = {}
     if bound is not None:
         kwargs["bounds"] = (-bound, bound)
         p_start = np.clip(p_start, -bound * (1 - 1e-9), bound * (1 - 1e-9))
+    limit = clip_limit(fit_residuals(p_start))
+
+    def residuals(params: np.ndarray) -> np.ndarray:
+        return bounded(fit_residuals(params), limit)
 
     try:
         sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
@@ -363,7 +394,11 @@ def _fit_parametrized(
 
     cost1 = fit_rms(sol.x)
     if not np.isfinite(cost1) or cost1 >= cost0 * (1 - 1e-9):
-        return finish(expr, p0, rmse0, rmse0, r2_0, False, "fit did not improve on predicted constants")
+        res = finish(expr, p0, rmse0, rmse0, r2_0, False, "fit did not improve on predicted constants")
+        if sol.status == 0:  # it ran out of evaluations: the starting values are not a fit
+            res.ill_conditioned = True
+            res.message = f"{res.message}; {NOT_CONVERGED}"
+        return res
 
     try:
         refined = _substitute(param_expr, symbols, sol.x)
@@ -373,8 +408,12 @@ def _fit_parametrized(
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"could not substitute fitted constants: {exc}")
 
     pred1 = predict(sol.x)
-    return finish(refined, sol.x, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
-                  "constants refitted by least squares", jac=sol.jac)
+    res = finish(refined, sol.x, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
+                 "constants refitted by least squares", jac=sol.jac)
+    if sol.status == 0:
+        res.ill_conditioned = True
+        res.message = f"{res.message}; {NOT_CONVERGED}"
+    return res
 
 
 def _refine_variant(
@@ -624,9 +663,10 @@ def refine_ode(
         except Exception:
             return np.full(n, np.nan)
 
+    limit = clip_limit(predict(p0) - y)
+
     def residuals(p: np.ndarray) -> np.ndarray:
-        res = predict(p) - y
-        return np.where(np.isfinite(res), np.clip(res, -_PENALTY, _PENALTY), _PENALTY)
+        return bounded(predict(p) - y, limit)
 
     pred0 = predict(p0)
     rmse0 = rmse(pred0, y)
@@ -653,8 +693,10 @@ def refine_ode(
         cond = _condition_number(sol.jac)
         out.update(prm, improved=True, rmse=_as_float(rmse1), r2=_as_float(r_squared(pred1, y)),
                    condition_number=_as_float(cond),
-                   ill_conditioned=bool(np.isfinite(cond) and cond > ILL_CONDITIONED_COND),
-                   message="coefficients refitted against simulated trajectory")
+                   ill_conditioned=bool((np.isfinite(cond) and cond > ILL_CONDITIONED_COND)
+                                        or sol.status == 0),
+                   message="coefficients refitted against simulated trajectory"
+                   + (f"; {NOT_CONVERGED}" if sol.status == 0 else ""))
         out["initial_conditions"] = {"y0": y_init, "v0": v_init} if order == 2 else {"y0": y_init}
     else:
         out.update(rmse=_as_float(rmse0), r2=_as_float(r_squared(pred0, y)),

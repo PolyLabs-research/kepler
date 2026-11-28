@@ -1,0 +1,295 @@
+# Benchmark history
+
+Every run of the benchmark against its marks (`marks.toml`), failures included, with what was
+changed between runs and why. The marks are never edited to make a run pass.
+
+## Real data, run 1, 2026-11-28: certified part FAILED
+
+Kepler 3a0b614 (the marks committed with it, before the run). Full result in
+`results/realdata-run1.md`.
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| constants_lre (start 2, worst problem) | 3.06 (ENSO) | >= 4.0 | FAIL |
+| stderr_lre (start 2, worst problem) | 2.46 (Lanczos1) | >= 3.0 | FAIL |
+| silent_failures (either start) | 5 | 0 | FAIL |
+
+The silent failures: ENSO and MGH09 from both starts (3 to 4 digits, reported as success) and
+MGH10 from NIST's first, distant start (no digit right, reported as success). The other 24
+problems were right to 4.4 to 10.6 digits from both starts.
+
+The law and constant parts have no marks yet (a first look). What they showed:
+
+- **Kepler's third law**: the power law first for the planets, for Jupiter's regular moons and
+  for its irregular moons. The exponent 1.5002 [1.4980, 1.5024] for the planets and 1.5002
+  [1.4971, 1.5033] for the regular moons, both holding 1.5; 1.4953 [1.4943, 1.4963] for the
+  irregular moons, which the Sun disturbs, not holding it. All three as expected beforehand.
+- **Capacitor**: relaxation first, exponential second (192 BIC points behind).
+- **Cooling mug**: relaxation first.
+- **Puromycin**: not as expected. A logarithm first for both enzymes; Michaelis-Menten second
+  (1.9 BIC points behind) for the treated enzyme and fifth for the untreated one. The sets have
+  two runs at each concentration, which this part did not use, and they were fitted in log space
+  because every value is positive, where Bates and Watts fitted them on the linear scale.
+- **Constants**: Newcomb's 95% interval misses the true value by 5.1 standard errors (two wild
+  runs, and a median that misses too), Michelson's by 14.9 (his famous systematic error), and
+  Cavendish's holds it. Michelson's five experiments differ beyond their own scatter (lack of
+  fit p = 0.003). As Stigler (1977) found and as expected.
+
+### Diagnosis (after the run, exploratory)
+
+Each failed problem was refitted with SciPy directly, outside Kepler:
+
+- **ENSO and MGH09** stop on SciPy's default `ftol` (the sum of squares changes by less than
+  one part in 10^8). In a flat valley the sum of squares settles long before the constants:
+  ENSO's had 8.5 digits right and its constants 3.1. With every tolerance at 1e-15, ENSO's
+  constants come out to 6.8 digits and MGH09's to 7.7, in about twice the evaluations.
+- **Lanczos1**'s standard errors (2.5 digits) follow its sum of squares (2.2 digits): NIST made
+  these data almost exactly, so the residuals are tiny and the optimiser's default `gtol`
+  stopped while they were still shrinking. With 1e-15 the sum of squares has 5.2 digits. (The
+  first guess, that double precision could do no better, was wrong.)
+- **MGH10 from start 1**: plain SciPy from the same start converges, to 10 digits. Kepler does
+  not, because it clips every residual to +-10^6 before the optimiser sees it. MGH10's
+  residuals at that start are about 1.7 x 10^7, so the optimiser sees a flat cost, stops, and
+  Kepler calls it a success. The same absolute clip is in four places (fitting, joint, and two
+  in refine). Kepler also never looks at the optimiser's status, so a fit that runs out of
+  evaluations is reported as converged.
+
+Two changes follow, made one at a time with the benchmark run after each:
+
+1. every least-squares call with ftol, xtol and gtol at 1e-15;
+2. residuals clipped only where they would overflow, and a fit that runs out of evaluations
+   flagged as not converged.
+
+## Real data, run 2, 2026-11-28: certified part FAILED (one mark)
+
+Kepler 942018c: change 1 alone, every least-squares call at 1e-15. `results/realdata-run2.md`.
+Constants right to at least 6.42 digits (ENSO 6.8, MGH09 7.7) and standard errors to at least
+5.49 (Lanczos1 5.5): both marks pass. One silent failure is left, MGH10 from its first start,
+which the tolerance cannot touch: the clipped residuals.
+
+## Real data, run 3, 2026-11-28: certified part PASSED; a new problem in the law part
+
+Kepler e23bea1: change 2, residuals clipped by the problem's own scale, and a fit that runs
+out of evaluations flagged. `results/realdata-run3.md`. All three certified marks pass: worst
+constant 6.42 digits, worst standard error 5.49, no silent failure (MGH10 from its first start
+now right to 10.1 digits).
+
+But the power law dropped from first to fifth for Jupiter's irregular moons: its fit was now
+flagged for running out of evaluations. Two causes, found in turn:
+
+- Change 1 had put the tight tolerances into refine too, which differences its Jacobian
+  numerically and cannot meet them. Corrected in c57385e (run 4): tolerances of 1e-15 only
+  where the Jacobian is analytic. Run 4 was otherwise the same as run 3, and the power law was
+  still flagged.
+- Given 20,000 evaluations instead of 2,000, the fit converges, at an exponent of **1.5004, not
+  1.4953**. Runs 1 and 2 had reported an unconverged fit as the answer, a silent failure in the
+  law part that the convergence check exposed. The cause: Kepler's guess helper moved any
+  starting value below 1e-9 of the largest y to a thousandth of it, so the right guess for the
+  amplitude (6.4e-9, in kilometres and days) became 0.77, and the fit started eight orders of
+  magnitude away. Change 3 (a660574): only an exact zero is moved.
+
+So run 1's reading of the irregular moons (1.4953, the Sun's pull as expected) was wrong: it
+read an unconverged fit.
+
+## Real data, run 5, 2026-11-28: certified part PASSED
+
+Kepler a660574 (changes 1 to 3). `results/realdata-run5.md`. Certified: worst constant 6.42
+digits (Lanczos3), worst standard error 5.49 (Lanczos1), no silent failures; every problem
+from either start right to at least 6.4 digits except Lanczos1's standard errors from start 1
+(3.1; the mark is for start 2).
+
+Law part (a first look, no marks): the power law first for the planets (exponent 1.5002
+[1.4980, 1.5024]), for Jupiter's regular moons (1.5002 [1.4971, 1.5033]) and for its irregular
+moons (1.5004 [1.50040, 1.50050], which excludes 1.5: as allowed for beforehand, and the Sun's
+pull is the expected reason, not checked here). Capacitor: relaxation first, exponential
+second. Cooling: relaxation first. Puromycin: a logarithm first, Michaelis-Menten second and
+fifth; not as expected, and not yet looked into.
+
+Constants: unchanged from run 1.
+
+Not fixed, and worth knowing: refine's Jacobian is numerical, and a constant far below 1 makes
+it poor (SciPy's difference step is then larger than the constant). With a good guess this no
+longer matters here; a polish with Kepler's analytic Jacobian after refine would remove it.
+
+### Two expectations not met in the law part (looked at after run 5, exploratory)
+
+- **Capacitor.** Expected: exponential decay to zero, or relaxation with its asymptote near
+  zero. Found: relaxation, with an asymptote of 0.277 V [0.267, 0.288], 192 BIC points ahead
+  of plain exponential decay. The fifty readings cover one second (about 2.3 time constants)
+  and end at 1.24 V, so the asymptote is an extrapolation, but a well-determined one. Why the
+  voltage levels off above zero is not known here (a meter offset, the capacitor's own
+  absorption, or the discharge path are possibilities); the data's documentation does not say.
+  The known answer as stated was too strict, or the data hold something it leaves out.
+- **Puromycin.** Expected: Michaelis-Menten first. The sets have two runs at most
+  concentrations, which the law part ignored, so they were refitted with `kepler.fit_runs`, on
+  both scales. Michaelis-Menten passes the lack-of-fit test against the runs' own scatter
+  (treated: p = 0.79 in log space, 0.45 linear; untreated: 0.37, 0.34), and so does the
+  logarithm (0.96, 0.56; 0.95, 0.82), which still ranks first, by 1.0 to 1.1 BIC points for
+  the treated enzyme and 4.3 to 4.8 for the untreated. Over 0.02 to 1.1 ppm these twelve and
+  eleven points cannot tell the two laws apart. The research-loop's own rule would answer
+  "inconclusive" here, which is the honest answer; "the known law ranks first" asks more of
+  the data than they hold. A score for this part should be whether the known law survives
+  (lack of fit, held-out test) and whether the data could have told it from the others.
+
+## Calibration, registered run, 2026-11-28: PASSED
+
+Salt 2 (a stream no run had used), 2000 questions per cell, the first look's laws, settings and
+spreads, Kepler 679a9f5 with a clean tree, judged against `marks.toml` [calibration], which was
+committed (1a77e2e) before the run. Full result in `results/calibration-registered.md`.
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| reject_1_cell_max | 0.0155 | <= 0.02 | pass |
+| reject_1_mean | 0.0099 | 0.008 to 0.012 | pass |
+| reject_5_cell_max | 0.0590 | <= 0.07 | pass |
+| reject_5_mean | 0.0499 | 0.045 to 0.055 | pass |
+| coverage_cell_min | 0.9360 | >= 0.93 | pass |
+| coverage_mean_min | 0.9494 | >= 0.945 | pass |
+| today_3_runs_reject_1_min | 0.1611 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the six laws and both spreads:
+
+| Runs per setting | 1 | 2 | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| today (lattice-lab, research-loop) | 0.92% | 4.55% | 16.1% | 5.81% | 5.28% | 1.71% | 0.78% |
+| kepler.runs | 0.92% | 0.93% | 1.07% | 0.96% | 1.02% | 1.00% | 1.00% |
+| kepler.runs judged by chi-square | 8.77% | 6.55% | 3.68% | 2.48% | 2.15% | 1.55% | 1.18% |
+
+The last row is the pooled scatter treated as exact: pooling alone halves the trouble at three
+runs, and the F distribution does the rest. The first look (salt 1) is borne out on fresh
+draws. With one run per setting both ways are the same (the scatter about the law, with F).
+
+What this does and does not say: the tests are calibrated when the scatter is normal on the fit
+scale and the same at every setting. Heavy tails, scatter that changes with x, and settings
+that vary beyond their runs were not tried; `Runs.homogeneity()` and `lack_of_fit` are there to
+notice the last two.
+
+## Outlying runs: robust summaries, first look and registered run, 2026-11-28
+
+`summarise(..., robust=True)`: each setting's value a Huber location (c = 1.345) with one scale
+shared by every setting (Huber's Proposal 2 on N - K degrees of freedom), the variance from the
+sandwich formula. `robust.py` scores it beside the plain summaries for three laws, 3 to 20 runs
+per setting and three kinds of scatter: normal, wild (5% of runs with ten times the scatter)
+and t3 (heavy tails throughout).
+
+**First look** (salt 11, 1000 questions per cell, `results/robust-look.md`): with wild runs plain
+means made a true law fail its held-out test at the 1% level 5.7% to 13% of the time, robust
+summaries 1.2% to 3.8%, with intervals about half as wide from 8 runs; with t3 scatter plain 2%
+to 4%, robust 0.9% to 2.7%; with normal scatter robust ran a little hot at 3 to 5 runs (1.3% to
+1.9%) and cost at most 1% in width. Huber's small-sample correction of the sandwich (K^2, Robust
+Statistics 1981, sec. 7.6) was then added, and checked on salt 12 at 3 to 5 runs (normal: 1.0%
+to 2.1%; wild: 1.0% to 3.1%). The marks were written after that and before the registered run.
+
+**Registered run: PASSED** (salt 13, 2000 questions per cell, Kepler 642892e with a clean tree,
+`results/robust-registered.md`).
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| robust_reject_1_normal_max | 0.0165 | <= 0.025 | pass |
+| robust_reject_1_cell_max | 0.0280 | <= 0.04 | pass |
+| robust_reject_1_mean | 0.0160 | 0.008 to 0.02 | pass |
+| robust_coverage_cell_min | 0.9335 | >= 0.92 | pass |
+| cost_on_normal_max | 1.0228 | <= 1.05 | pass |
+| gain_on_heavy_tails_mean | 0.6880 | <= 0.8 | pass |
+| plain_wild_reject_1_min | 0.0958 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the three laws:
+
+| Runs per setting | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- |
+| normal scatter: plain | 0.80% | 0.77% | 0.97% | 1.03% | 0.95% |
+| normal scatter: robust | 1.47% | 1.10% | 1.52% | 1.17% | 1.08% |
+| wild runs: plain | 10.9% | 10.7% | 11.1% | 9.4% | 5.8% |
+| wild runs: robust | 2.4% | 2.3% | 1.4% | 1.5% | 1.2% |
+| t3 scatter: plain | 3.6% | 3.6% | 2.9% | 3.9% | 2.7% |
+| t3 scatter: robust | 2.2% | 2.3% | 1.5% | 1.8% | 1.1% |
+
+So: on clean runs robust summaries cost at most 2% in interval width and run a little hot at 3
+to 5 runs (up to about 1.5 times the nominal rate); where runs can go wild they turn a broken
+test (about ten times the nominal rate) into a nearly honest one, with intervals 0.48 to 0.80 of
+the plain ones; and even plain heavy tails make the plain test two to four times too eager. Not
+done: an effective degrees of freedom for the robust scale, which is the likely remaining cause
+of the excess at 3 to 5 runs.
+
+## Real data, run 6, 2026-11-28: certified part PASSED
+
+Kepler 642892e (robust summaries added). `results/realdata-run6.md`. Certified, law and
+constant parts unchanged from run 5; the constant part now gives the robust estimate beside the
+mean. Newcomb's two wild runs no longer pull it down: 27.39 [26.09, 28.69] where the mean is
+26.21 [23.57, 28.85], an interval half as wide, and like every estimator Stigler tried it still
+misses the true 33.02 (by 8.7 standard errors: the whole series is off). Michelson's robust
+estimate is his mean (no gross outliers; the error is systematic), and Cavendish's holds the true
+value either way.
+
+## Outlying runs: the robust error's degrees of freedom, registered run, 2026-11-28: PASSED
+
+The registered robust run left one thing: on clean runs the robust test ran a little hot at 3 to
+5 runs per setting (up to 1.5% at the 1% level). The cause, worked out after it: Huber's
+Proposal 2 scale is less steady than a standard deviation, with an asymptotic efficiency of 0.658
+for normal scatter at c = 1.345 (from c; a simulation at 400 runs gives 0.657), so the variance
+built from it is as variable as a pooled variance on 0.658 of its degrees of freedom, and the F
+reference on N - K was too light in the tail. The size of the predicted excess (about 1.9% at 3
+runs, 1.6% at 5, 1.1% at 20) matched what was seen. Change (a7ec01d): robust runs use 0.658
+(N - K) degrees of freedom (`Runs.error_dof`). Looked at on salt 14 (`results/robust-dof-look.md`),
+marks written after that look and before the registered run.
+
+Registered run (salt 15, 2000 questions per cell, Kepler a7ec01d with a clean tree,
+`results/robust-dof-registered.md`), against `marks.toml` [robust_dof]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| robust_reject_1_normal_max | 0.0135 | <= 0.02 | pass |
+| robust_reject_1_cell_max | 0.0230 | <= 0.025 | pass |
+| robust_reject_1_mean | 0.0124 | 0.008 to 0.014 | pass |
+| robust_coverage_cell_min | 0.9400 | >= 0.925 | pass |
+| cost_on_normal_max | 1.0503 | <= 1.06 | pass |
+| gain_on_heavy_tails_mean | 0.6978 | <= 0.8 | pass |
+| plain_wild_reject_1_min | 0.0941 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, averaged over the three laws, plain / robust:
+
+| Runs per setting | 3 | 4 | 5 | 8 | 20 |
+| --- | --- | --- | --- | --- | --- |
+| normal scatter | 0.9% / 0.6% | 0.9% / 0.9% | 1.0% / 1.1% | 1.1% / 0.9% | 1.1% / 0.9% |
+| wild runs | 10.7% / 1.7% | 10.8% / 1.9% | 10.3% / 1.3% | 9.8% / 1.1% | 5.5% / 1.1% |
+| t3 scatter | 4.1% / 1.6% | 3.9% / 1.5% | 3.7% / 1.3% | 3.3% / 1.3% | 3.0% / 1.2% |
+
+The price of honest degrees of freedom is width on clean runs: the robust intervals are now 3% to
+5% wider than the plain ones there (t on fewer degrees of freedom), against 0.48 to 0.83 of the
+plain width with wild runs and 0.80 to 0.97 with t3 scatter.
+
+## Errors in x: first look and registered run, 2026-11-28: FAILED (one mark of five)
+
+`fit(..., sigma_x=...)`: each residual over sqrt(sigma^2 + (f'(x) sigma_x)^2), the law's slope
+taken at the constants being fitted (for a straight line the maximum-likelihood fit with errors
+in both; it agrees with a direct minimisation and with SciPy's ODRPACK to 6e-7). `xerrors.py`
+scores it against leaving the x errors out, for a line on the linear scale and a power law on
+the log scale, one measurement at each of 8 settings with known errors in x and y.
+
+**First look** (salt 21, 1000 questions per cell, `results/xerrors-look.md`): with x errors left
+out a true law failed its goodness of fit at the 1% level up to 55% (line) and 99% (power law) of
+the time, its held-out test up to 38% and 91%, and the constants' 95% intervals held the truth as
+little as 69% and 31% of the time; with the effective variance, fit 0.5% to 1.4%, held-out 0.8%
+to 1.7%, coverage 93.7% to 94.8%.
+
+**Registered run: FAILED** (salt 22, 2000 questions per cell, Kepler 150e8ed with a clean tree,
+`results/xerrors-registered.md`), against `marks.toml` [xerrors]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| effective_held_1_max | 0.0120 | <= 0.025 | pass |
+| effective_gof_1_max | 0.0105 | <= 0.02 | pass |
+| effective_coverage_min | 0.9395 | >= 0.93 | pass |
+| effective_bias_max | 0.0057 | <= 0.005 | **FAIL** |
+| ignore_large_gof_1_min | 0.5765 | >= 0.3 | pass |
+
+The failure: for the line with the largest x errors (0.6 against settings 1.4 apart) the slope's
+mean relative error was +0.57%, against a mark of 0.5% set from the look's +0.27%. Looked at
+after the run, on the registered run's own draws for that cell: the median error is +0.07%, the
+10% trimmed mean +0.32%, the mean +0.57% (Monte Carlo error 0.18%), the largest single error 31%.
+So the effective-variance slope is centred on the truth, and its mean is pulled up by a long
+right tail, the known shape of slopes fitted with errors in both variables; at 0.08 of the
+slope's standard error (7.6%) it does not touch the tests or the intervals, which passed. The
+mark measured the mean, which was the wrong statistic for this estimator; it stays as written,
+and the run stays failed. Leaving the x errors out is biased by any measure: mean -2.0%, median
+-2.4%.

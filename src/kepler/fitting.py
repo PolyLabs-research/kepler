@@ -66,9 +66,13 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
+    NOT_CONVERGED,
+    TOLERANCES,
     RefineResult,
     _check_space,
     _point_weights,
+    bounded,
+    clip_limit,
     compile_numpy,
     parametrize,
     r_squared,
@@ -123,6 +127,14 @@ class Fit:
     link: str = "identity"
     nuisance: Dict[str, float] = field(default_factory=dict)
     nuisance_stderr: Dict[str, float] = field(default_factory=dict)
+    # Set by kepler.runs.fit_runs: the variance of one run on the fit scale (or of one setting's
+    # mean, when noise_unit is "setting"), and the degrees of freedom behind it. predict() uses
+    # a Student-t quantile on error_dof when it is set; None keeps the rule for plain fits.
+    noise_variance: Optional[float] = None
+    error_dof: Optional[float] = None
+    noise_unit: Optional[str] = None
+    # Set by fit_runs on robust runs: the shared Huber scale held-out runs must be summarised with.
+    robust_scale: Optional[float] = None
 
     @property
     def n_constants(self) -> int:
@@ -176,6 +188,10 @@ class Fit:
             "link": self.link,
             "nuisance": self.nuisance,
             "nuisance_stderr": self.nuisance_stderr,
+            "noise_variance": self.noise_variance,
+            "error_dof": self.error_dof,
+            "noise_unit": self.noise_unit,
+            "robust_scale": self.robust_scale,
             "ill_conditioned": self.ill_conditioned,
             "success": self.success,
             "message": self.message,
@@ -387,6 +403,7 @@ def fit(
     trials: Optional[Union[float, Sequence[float]]] = None,
     exposure: Optional[Union[float, Sequence[float]]] = None,
     censored: Optional[Sequence[bool]] = None,
+    sigma_x: Optional[Union[float, Sequence[float]]] = None,
     absolute_sigma: bool = False,
     inflate: bool = False,
     p0: Optional[Sequence[float]] = None,
@@ -405,6 +422,12 @@ def fit(
         likelihood: "gaussian" (least squares), "binomial" (y successes out of `trials`),
             "poisson" (y counts over `exposure`, default 1) or "censored" (y times, log-normal
             about the law; `censored` marks the rows where y is only a lower bound).
+        sigma_x: the uncertainty of each x (or one for all), for a law of one variable with
+            sigma given too. Each residual is then divided by sqrt(sigma^2 + (f'(x) sigma_x)^2),
+            the law's own slope at x carrying the x error into y (the effective variance), with
+            the slope taken at the constants being fitted, not frozen: for a straight line that
+            is the maximum-likelihood fit with errors in both (what orthogonal distance
+            regression solves), for a curved law its first-order form.
         absolute_sigma: treat sigma as absolute rather than relative (covariance not scaled
             by the reduced chi-square).
         inflate: with absolute_sigma, scale the covariance up by the reduced chi-square when it
@@ -445,6 +468,23 @@ def fit(
     _check_space(space, y_arr)
     weights = _point_weights(sigma, y_arr, space)  # validates sigma
     weighted = sigma is not None
+    if sigma_x is not None:
+        if variables != ("x",):
+            raise ValueError("sigma_x is for a law of one variable")
+        if sigma is None:
+            raise ValueError("sigma_x needs sigma too: the effective variance adds the two")
+        first = fit(skeleton, cols[0], y_arr, sigma=sigma, space=space, absolute_sigma=absolute_sigma,
+                    inflate=inflate, p0=p0, max_nfev=max_nfev)
+        if not first.success:
+            return first
+        params, ill, message, eff = _effective_least_squares(
+            first.param_expression, first.param_symbols, cols[0], y_arr, sigma, sigma_x, space,
+            first.params, max_nfev)
+        expression = _with_values(first.param_expression, first.param_symbols, params)
+        return _gaussian_summary(first.name, first.formula, expression, first.param_expression,
+                                 list(first.param_symbols), params, variables, cols, y_arr, 1.0 / eff,
+                                 space, True, absolute_sigma, inflate, ill or first.ill_conditioned,
+                                 message)
     name, formula, param_expr, symbols, start, problem = _template(skeleton, law, variables, cols, y_arr, p0)
     if problem:
         return _failed(name, formula, n, space, weighted, absolute_sigma, problem, param_expr, symbols, start,
@@ -473,6 +513,73 @@ def fit(
                              weights, space, weighted, absolute_sigma, inflate, ill, message)
 
 
+def _x_step(x: np.ndarray) -> np.ndarray:
+    """A step in x small enough for a central difference and, for x > 0, never past zero."""
+    scale = float(np.ptp(x)) or 1.0
+    return 1e-6 * np.maximum(np.abs(x), 1e-3 * scale)
+
+
+def _effective_parts(value, x, y, sigma_y, sigma_x, space):
+    """(the law on the fit scale, the effective error on the fit scale) as functions of the
+    constants: sqrt(sigma_y^2 + (f'(x) sigma_x)^2), relative in log space."""
+    h = _x_step(x)
+    sy = np.broadcast_to(np.asarray(sigma_y, dtype=np.float64), x.shape).astype(np.float64)
+    sx = np.broadcast_to(np.asarray(sigma_x, dtype=np.float64), x.shape).astype(np.float64)
+    if not (np.all(np.isfinite(sx)) and np.all(sx >= 0)):
+        raise ValueError("sigma_x must be finite and not negative for every point")
+
+    def parts(p):
+        with np.errstate(all="ignore"):
+            f = value([x], p)
+            slope = (value([x + h], p) - value([x - h], p)) / (2.0 * h)
+            if space == "log":
+                return np.log(f), np.sqrt((sy / y) ** 2 + (slope / f * sx) ** 2)
+            return f, np.sqrt(sy ** 2 + (slope * sx) ** 2)
+
+    return parts
+
+
+def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space, start, max_nfev):
+    """The effective-variance fit (fit's sigma_x): (constants, not converged, message, effective
+    errors on the fit scale at the solution). The Jacobian is differenced (three points), which
+    is good to about 1e-10, so the tolerances are 1e-10, not refine.TOLERANCES."""
+    value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(("x",)))
+    parts = _effective_parts(value, x, y, sigma_y, sigma_x, space)
+    target = np.log(y) if space == "log" else y
+    m0, s0 = parts(np.asarray(start, dtype=np.float64))
+    limit = clip_limit((m0 - target) / s0)
+
+    def residuals(p):
+        m, e = parts(p)
+        return bounded((m - target) / e, limit)
+
+    try:
+        sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac="3-point", method="trf",
+                            x_scale="jac", max_nfev=max_nfev, ftol=1e-10, xtol=1e-10, gtol=1e-10)
+    except Exception as exc:
+        _, e0 = parts(np.asarray(start, dtype=np.float64))
+        return [float(v) for v in start], True, f"optimiser failed: {exc}", e0
+    _, eff = parts(sol.x)
+    note = "effective variance with errors in x"
+    if sol.status == 0:
+        return [float(v) for v in sol.x], True, f"{note}; {NOT_CONVERGED}", eff
+    return [float(v) for v in sol.x], False, f"{note}; {sol.message}", eff
+
+
+def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
+    """Each point's error on the fit scale with errors in x carried through the fitted law:
+    sqrt(sigma^2 + (f'(x) sigma_x)^2), relative in log space. For held-out points: their
+    variances (this squared) go to kepler.heldout_statistic."""
+    if tuple(fit_result.variables) != ("x",):
+        raise ValueError("effective_sigma is for a law of one variable")
+    value, _ = _gradient_fn(fit_result.param_expression, fit_result.param_symbols, _variable_symbols(("x",)))
+    xs = np.atleast_1d(np.asarray(x, dtype=np.float64))
+    with np.errstate(all="ignore"):
+        f = value([xs], list(fit_result.params))
+    parts = _effective_parts(value, xs, f, sigma, sigma_x, fit_result.space)
+    return parts(list(fit_result.params))[1]
+
+
 def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
     """Weighted least squares for any number of variables: (constants, ill-conditioned, message)."""
     value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
@@ -485,9 +592,11 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
                 f = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan)
         return f
 
+    with np.errstate(all="ignore"):
+        limit = clip_limit((model(np.asarray(start, dtype=np.float64)) - target) * weights)
+
     def residuals(p):
-        r = (model(p) - target) * weights
-        return np.where(np.isfinite(r), np.clip(r, -1e6, 1e6), 1e6)
+        return bounded((model(p) - target) * weights, limit)
 
     def jacobian(p):
         jac = grad(cols, p)
@@ -499,9 +608,11 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
 
     try:
         sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac=jacobian, method="trf",
-                            x_scale="jac", max_nfev=max_nfev)
+                            x_scale="jac", max_nfev=max_nfev, **TOLERANCES)
     except Exception as exc:  # scipy raises on a non-finite start
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
+    if sol.status == 0:  # the evaluation limit, not a converged fit
+        return [float(v) for v in sol.x], True, f"{sol.message} ({NOT_CONVERGED})"
     return [float(v) for v in sol.x], False, str(sol.message)
 
 
@@ -696,6 +807,55 @@ def predict_covariance(fit_result: Fit, x: XData) -> Tuple[np.ndarray, np.ndarra
     return centre, cov
 
 
+def _quantile(fit_result: Fit, level: float) -> float:
+    """The two-sided `level` quantile a band or interval of this fit uses: Student's t on the
+    error's degrees of freedom (kepler.runs) or on the residual degrees of freedom when the
+    error size was estimated from the scatter, the normal when the errors are known."""
+    error_dof = getattr(fit_result, "error_dof", None)
+    if error_dof is not None:
+        if math.isfinite(error_dof) and error_dof > 0:
+            return float(stats.t.ppf(0.5 + level / 2.0, error_dof))
+        return math.inf if math.isfinite(error_dof) else float(stats.norm.ppf(0.5 + level / 2.0))
+    if fit_result.dof > 0 and not (fit_result.weighted and fit_result.absolute_sigma):
+        return float(stats.t.ppf(0.5 + level / 2.0, fit_result.dof))
+    return float(stats.norm.ppf(0.5 + level / 2.0))
+
+
+@functools.lru_cache(maxsize=1024)
+def _proportional(param_expr: sympy.Expr, symbol: sympy.Symbol) -> bool:
+    """Whether the law is proportional to this constant: f = c g(x, the others)."""
+    try:
+        return sympy.simplify(sympy.diff(param_expr, symbol) * symbol - param_expr) == 0
+    except Exception:  # simplify can fail on unusual expressions; then the plain interval
+        return False
+
+
+def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, float]]:
+    """Each constant's `level` confidence interval, as (low, high).
+
+    Usually value +- q stderr, with the quantile predict() uses. A constant the law is
+    proportional to (an amplitude: the a of a*x**b) in a fit on the log scale is the exception:
+    the data inform log a, not a, so its interval is a exp(+-q stderr / a), which is not
+    symmetric about a and never crosses zero. Where a is an extrapolation (the value at x = 1
+    when the data lie between 8 and 32, say) its error is large and skewed, and the symmetric
+    interval misses the true value far more often than it should."""
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be between 0 and 1 (got {level})")
+    q = _quantile(fit_result, level)
+    log_scale = _link(fit_result) == "log"
+    out: Dict[str, Tuple[float, float]] = {}
+    for name, symbol, value, error in zip(fit_result.param_names, fit_result.param_symbols,
+                                          fit_result.params, fit_result.stderr):
+        if not (math.isfinite(value) and math.isfinite(error)):
+            out[name] = (-math.inf, math.inf)
+        elif log_scale and value > 0 and _proportional(fit_result.param_expression, symbol):
+            spread = q * error / value
+            out[name] = (value * math.exp(-spread), value * math.exp(spread))
+        else:
+            out[name] = (value - q * error, value + q * error)
+    return out
+
+
 def predict(fit_result: Fit, x: Union[float, XData], level: float = 0.95):
     """
     The fitted law at `x` with a `level` confidence band from the constants' covariance:
@@ -716,10 +876,7 @@ def predict(fit_result: Fit, x: Union[float, XData], level: float = 0.95):
     with np.errstate(all="ignore"):
         var = np.einsum("ij,jk,ik->i", g, cov, g) if cov.size else np.zeros(m)
         sd = np.sqrt(np.maximum(var, 0.0))
-    if fit_result.dof > 0 and not (fit_result.weighted and fit_result.absolute_sigma):
-        q = float(stats.t.ppf(0.5 + level / 2.0, fit_result.dof))
-    else:
-        q = float(stats.norm.ppf(0.5 + level / 2.0))
+    q = _quantile(fit_result, level)
     link = _link(fit_result)
     with np.errstate(all="ignore"):
         low, high = centre - q * sd, centre + q * sd

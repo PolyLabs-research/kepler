@@ -45,7 +45,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import _check_space, _point_weights
+from kepler.refine import NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
 
 
 @dataclass(eq=False)
@@ -297,9 +297,11 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
                 f = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan)
         return f
 
+    with np.errstate(all="ignore"):
+        limit = clip_limit((on_space(np.asarray(start, dtype=np.float64)) - target) * weights)
+
     def residuals(theta):
-        r = (on_space(theta) - target) * weights
-        return np.where(np.isfinite(r), np.clip(r, -1e6, 1e6), 1e6)
+        return bounded((on_space(theta) - target) * weights, limit)
 
     def jacobian(theta):
         j = jac(theta)
@@ -309,7 +311,8 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         j = j * weights[:, None]
         return np.where(np.isfinite(j), j, 0.0)
 
-    sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev)
+    sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev,
+                        **TOLERANCES)
     theta = sol.x
     resid = (on_space(theta) - target) * weights
     if not np.all(np.isfinite(resid)):
@@ -330,8 +333,9 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
                     stderr=tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov)),
                     covariance=cov, n_obs=n, rss=rss, neg2loglik=neg2, bic=bic, aicc=aicc, likelihood="gaussian",
                     space=space, weighted=weighted, absolute_sigma=absolute_sigma, error_scale=float(s2),
-                    ill_conditioned=bool(singular), success=True,
-                    message=str(sol.message) + ("; constants not identifiable from these data" if singular else ""),
+                    ill_conditioned=bool(singular or sol.status == 0), success=True,
+                    message=str(sol.message) + ("; constants not identifiable from these data" if singular else "")
+                    + (f"; {NOT_CONVERGED}" if sol.status == 0 else ""),
                     inflate=bool(inflate and known))
 
 

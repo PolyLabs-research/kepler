@@ -1,0 +1,1580 @@
+{
+ "certified": [
+  {
+   "name": "Misra1a",
+   "difficulty": "lower",
+   "observed": true,
+   "formula": "b1*(1-exp(-b2*x))",
+   "n": 14,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 10.329211557589014,
+     "stderr_lre": 10.042587142090131,
+     "rss_lre": 10.452000581386082,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.021175146102905273
+    },
+    "2": {
+     "constants_lre": 11.0,
+     "stderr_lre": 10.838404883486659,
+     "rss_lre": 10.452979945897127,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0014023780822753906
+    }
+   }
+  },
+  {
+   "name": "Chwirut2",
+   "difficulty": "lower",
+   "observed": true,
+   "formula": "exp(-b1*x)/(b2+b3*x)",
+   "n": 54,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 8.806935509787017,
+     "stderr_lre": 9.233671476147915,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.007704734802246094
+    },
+    "2": {
+     "constants_lre": 8.581499091289162,
+     "stderr_lre": 9.00428975473633,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0014481544494628906
+    }
+   }
+  },
+  {
+   "name": "Chwirut1",
+   "difficulty": "lower",
+   "observed": true,
+   "formula": "exp(-b1*x)/(b2+b3*x)",
+   "n": 214,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 8.647314764771448,
+     "stderr_lre": 8.994211546893535,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.001783132553100586
+    },
+    "2": {
+     "constants_lre": 9.965780618241265,
+     "stderr_lre": 10.298688702171201,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0015490055084228516
+    }
+   }
+  },
+  {
+   "name": "Lanczos3",
+   "difficulty": "lower",
+   "observed": false,
+   "formula": "b1*exp(-b2*x) + b3*exp(-b4*x) + b5*exp(-b6*x)",
+   "n": 24,
+   "constants": 6,
+   "starts": {
+    "1": {
+     "constants_lre": 7.60531752771941,
+     "stderr_lre": 7.59924421775075,
+     "rss_lre": 10.55265236152032,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.016829729080200195
+    },
+    "2": {
+     "constants_lre": 6.415200762660985,
+     "stderr_lre": 6.408346191567888,
+     "rss_lre": 10.559705085157209,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0036880970001220703
+    }
+   }
+  },
+  {
+   "name": "Gauss1",
+   "difficulty": "lower",
+   "observed": false,
+   "formula": "b1*exp( -b2*x ) + b3*exp( -(x-b4)**2 / b5**2 ) + b6*exp( -(x-b7)**2 / b8**2 )",
+   "n": 250,
+   "constants": 8,
+   "starts": {
+    "1": {
+     "constants_lre": 10.63805297169344,
+     "stderr_lre": 10.635372414519743,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.020171403884887695
+    },
+    "2": {
+     "constants_lre": 10.561506059497168,
+     "stderr_lre": 10.44048833187614,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.004312038421630859
+    }
+   }
+  },
+  {
+   "name": "Gauss2",
+   "difficulty": "lower",
+   "observed": false,
+   "formula": "b1*exp( -b2*x ) + b3*exp( -(x-b4)**2 / b5**2 ) + b6*exp( -(x-b7)**2 / b8**2 )",
+   "n": 250,
+   "constants": 8,
+   "starts": {
+    "1": {
+     "constants_lre": 10.003232237555801,
+     "stderr_lre": 9.912804256240591,
+     "rss_lre": 10.604702830113844,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.004337787628173828
+    },
+    "2": {
+     "constants_lre": 10.328611128027582,
+     "stderr_lre": 10.466392766104308,
+     "rss_lre": 10.604712386704453,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.005727291107177734
+    }
+   }
+  },
+  {
+   "name": "DanWood",
+   "difficulty": "lower",
+   "observed": true,
+   "formula": "b1*x**b2",
+   "n": 6,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 10.043628167074758,
+     "stderr_lre": 10.12003628981744,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.003333568572998047
+    },
+    "2": {
+     "constants_lre": 8.700280394115861,
+     "stderr_lre": 8.793106174249548,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0011432170867919922
+    }
+   }
+  },
+  {
+   "name": "Misra1b",
+   "difficulty": "lower",
+   "observed": true,
+   "formula": "b1 * (1-(1+b2*x/2)**(-2))",
+   "n": 14,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 9.242255281768202,
+     "stderr_lre": 8.997837579324699,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.007056236267089844
+    },
+    "2": {
+     "constants_lre": 10.979443710632808,
+     "stderr_lre": 10.79630818623296,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0014500617980957031
+    }
+   }
+  },
+  {
+   "name": "Kirby2",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "(b1 + b2*x + b3*x**2) / (1 + b4*x + b5*x**2)",
+   "n": 151,
+   "constants": 5,
+   "starts": {
+    "1": {
+     "constants_lre": 7.437244291559572,
+     "stderr_lre": 7.778099594736174,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.009654521942138672
+    },
+    "2": {
+     "constants_lre": 10.027881588721733,
+     "stderr_lre": 10.350648190931793,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.001561880111694336
+    }
+   }
+  },
+  {
+   "name": "Hahn1",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "(b1+b2*x+b3*x**2+b4*x**3) / (1+b5*x+b6*x**2+b7*x**3)",
+   "n": 236,
+   "constants": 7,
+   "starts": {
+    "1": {
+     "constants_lre": 7.997254756691972,
+     "stderr_lre": 8.605214338320355,
+     "rss_lre": 10.590136063964012,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.012902259826660156
+    },
+    "2": {
+     "constants_lre": 9.803452851053294,
+     "stderr_lre": 9.103703168532835,
+     "rss_lre": 10.58998425640724,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.003368854522705078
+    }
+   }
+  },
+  {
+   "name": "Nelson",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "exp(b1 - b2*x1 * exp(-b3*x2))",
+   "n": 128,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 9.45172010766461,
+     "stderr_lre": 9.504972866153752,
+     "rss_lre": 10.92486851714919,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.013419389724731445
+    },
+    "2": {
+     "constants_lre": 9.434338273709667,
+     "stderr_lre": 9.474245716475489,
+     "rss_lre": 10.92488133254326,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0026445388793945312
+    }
+   }
+  },
+  {
+   "name": "MGH17",
+   "difficulty": "average",
+   "observed": false,
+   "formula": "b1 + b2*exp(-x*b4) + b3*exp(-x*b5)",
+   "n": 33,
+   "constants": 5,
+   "starts": {
+    "1": {
+     "constants_lre": 7.904259632535951,
+     "stderr_lre": 7.45701327285858,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.07431960105895996
+    },
+    "2": {
+     "constants_lre": 9.27029561393139,
+     "stderr_lre": 8.816134991618998,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0034742355346679688
+    }
+   }
+  },
+  {
+   "name": "Lanczos1",
+   "difficulty": "average",
+   "observed": false,
+   "formula": "b1*exp(-b2*x) + b3*exp(-b4*x) + b5*exp(-b6*x)",
+   "n": 24,
+   "constants": 6,
+   "starts": {
+    "1": {
+     "constants_lre": 10.559984012249291,
+     "stderr_lre": 3.104108334583412,
+     "rss_lre": 2.803249242362817,
+     "flagged": false,
+     "silent": false,
+     "message": "`gtol` termination condition is satisfied.",
+     "seconds": 0.008587121963500977
+    },
+    "2": {
+     "constants_lre": 10.56547686804217,
+     "stderr_lre": 5.494701561107832,
+     "rss_lre": 5.1936742489519165,
+     "flagged": false,
+     "silent": false,
+     "message": "`gtol` termination condition is satisfied.",
+     "seconds": 0.002185344696044922
+    }
+   }
+  },
+  {
+   "name": "Lanczos2",
+   "difficulty": "average",
+   "observed": false,
+   "formula": "b1*exp(-b2*x) + b3*exp(-b4*x) + b5*exp(-b6*x)",
+   "n": 24,
+   "constants": 6,
+   "starts": {
+    "1": {
+     "constants_lre": 8.509868990815427,
+     "stderr_lre": 8.475233586309649,
+     "rss_lre": 9.812038658320224,
+     "flagged": false,
+     "silent": false,
+     "message": "`gtol` termination condition is satisfied.",
+     "seconds": 0.008610010147094727
+    },
+    "2": {
+     "constants_lre": 10.393942883007307,
+     "stderr_lre": 10.165646745690015,
+     "rss_lre": 9.963492962304267,
+     "flagged": false,
+     "silent": false,
+     "message": "`gtol` termination condition is satisfied.",
+     "seconds": 0.002310037612915039
+    }
+   }
+  },
+  {
+   "name": "Gauss3",
+   "difficulty": "average",
+   "observed": false,
+   "formula": "b1*exp( -b2*x ) + b3*exp( -(x-b4)**2 / b5**2 ) + b6*exp( -(x-b7)**2 / b8**2 )",
+   "n": 250,
+   "constants": 8,
+   "starts": {
+    "1": {
+     "constants_lre": 9.201868805694177,
+     "stderr_lre": 8.57434970084383,
+     "rss_lre": 10.975840905118329,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.005059003829956055
+    },
+    "2": {
+     "constants_lre": 10.418735561426786,
+     "stderr_lre": 10.174876683284353,
+     "rss_lre": 10.97584841061803,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.004582881927490234
+    }
+   }
+  },
+  {
+   "name": "Misra1c",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "b1 * (1-(1+2*b2*x)**(-.5))",
+   "n": 14,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 10.808933802381013,
+     "stderr_lre": 10.608267418859919,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.00801229476928711
+    },
+    "2": {
+     "constants_lre": 10.801375828550205,
+     "stderr_lre": 10.60730236400057,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0012497901916503906
+    }
+   }
+  },
+  {
+   "name": "Misra1d",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "b1*b2*x*((1+b2*x)**(-1))",
+   "n": 14,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 11.0,
+     "stderr_lre": 11.0,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.00549006462097168
+    },
+    "2": {
+     "constants_lre": 11.0,
+     "stderr_lre": 11.0,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0013036727905273438
+    }
+   }
+  },
+  {
+   "name": "Roszman1",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "b1 - b2*x - atan(b3/(x-b4))/pi",
+   "n": 25,
+   "constants": 4,
+   "starts": {
+    "1": {
+     "constants_lre": 10.155253797140082,
+     "stderr_lre": 10.527215255616353,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.009046554565429688
+    },
+    "2": {
+     "constants_lre": 7.052117042442054,
+     "stderr_lre": 7.570283765523325,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.002753734588623047
+    }
+   }
+  },
+  {
+   "name": "ENSO",
+   "difficulty": "average",
+   "observed": true,
+   "formula": "b1 + b2*cos( 2*pi*x/12 ) + b3*sin( 2*pi*x/12 ) + b5*cos( 2*pi*x/b4 ) + b6*sin( 2*pi*x/b4 ) + b8*cos( 2*pi*x/b7 ) + b9*sin( 2*pi*x/b7 )",
+   "n": 168,
+   "constants": 9,
+   "starts": {
+    "1": {
+     "constants_lre": 6.755862921232557,
+     "stderr_lre": 7.909552314798929,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.02519536018371582
+    },
+    "2": {
+     "constants_lre": 6.767050493945274,
+     "stderr_lre": 7.920730446720794,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.009615182876586914
+    }
+   }
+  },
+  {
+   "name": "MGH09",
+   "difficulty": "higher",
+   "observed": false,
+   "formula": "b1*(x**2+x*b2) / (x**2+x*b3+b4)",
+   "n": 11,
+   "constants": 4,
+   "starts": {
+    "1": {
+     "constants_lre": 7.570613034292428,
+     "stderr_lre": 7.727903938531036,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.017596721649169922
+    },
+    "2": {
+     "constants_lre": 7.714977522243344,
+     "stderr_lre": 7.827685075718564,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.003588438034057617
+    }
+   }
+  },
+  {
+   "name": "Thurber",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "(b1 + b2*x + b3*x**2 + b4*x**3) / (1 + b5*x + b6*x**2 + b7*x**3)",
+   "n": 37,
+   "constants": 7,
+   "starts": {
+    "1": {
+     "constants_lre": 7.7860807850696085,
+     "stderr_lre": 7.076828404956671,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.007185697555541992
+    },
+    "2": {
+     "constants_lre": 7.445774300637809,
+     "stderr_lre": 6.799549721287455,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.006344795227050781
+    }
+   }
+  },
+  {
+   "name": "BoxBOD",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "b1*(1-exp(-b2*x))",
+   "n": 6,
+   "constants": 2,
+   "starts": {
+    "1": {
+     "constants_lre": 8.821363155638778,
+     "stderr_lre": 8.771752612897078,
+     "rss_lre": 10.419599187516477,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0028836727142333984
+    },
+    "2": {
+     "constants_lre": 8.572871880874352,
+     "stderr_lre": 8.524200747781462,
+     "rss_lre": 10.419588079360027,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0018389225006103516
+    }
+   }
+  },
+  {
+   "name": "Rat42",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "b1 / (1+exp(b2-b3*x))",
+   "n": 9,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 9.21070030009498,
+     "stderr_lre": 8.825708289069858,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0085296630859375
+    },
+    "2": {
+     "constants_lre": 9.569806739452742,
+     "stderr_lre": 9.221380251985183,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0032384395599365234
+    }
+   }
+  },
+  {
+   "name": "MGH10",
+   "difficulty": "higher",
+   "observed": false,
+   "formula": "b1 * exp(b2/(x+b3))",
+   "n": 16,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 10.104077259099512,
+     "stderr_lre": 10.26020740082686,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.027677059173583984
+    },
+    "2": {
+     "constants_lre": 8.601872877596744,
+     "stderr_lre": 8.673776098398415,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.009256362915039062
+    }
+   }
+  },
+  {
+   "name": "Eckerle4",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "(b1/b2) * exp(-0.5*((x-b3)/b2)**2)",
+   "n": 35,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 9.620859939851288,
+     "stderr_lre": 9.634625280623972,
+     "rss_lre": 10.726536457222263,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.016551733016967773
+    },
+    "2": {
+     "constants_lre": 9.631405477653065,
+     "stderr_lre": 9.635519681671552,
+     "rss_lre": 10.726539885244962,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.0026352405548095703
+    }
+   }
+  },
+  {
+   "name": "Rat43",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "b1 / ((1+exp(b2-b3*x))**(1/b4))",
+   "n": 15,
+   "constants": 4,
+   "starts": {
+    "1": {
+     "constants_lre": 8.112286403701797,
+     "stderr_lre": 8.215209482892437,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.011504411697387695
+    },
+    "2": {
+     "constants_lre": 8.326818950589468,
+     "stderr_lre": 8.455007799550906,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`ftol` termination condition is satisfied.",
+     "seconds": 0.003317594528198242
+    }
+   }
+  },
+  {
+   "name": "Bennett5",
+   "difficulty": "higher",
+   "observed": true,
+   "formula": "b1 * (b2+x)**(-1/b3)",
+   "n": 154,
+   "constants": 3,
+   "starts": {
+    "1": {
+     "constants_lre": 9.666769564277923,
+     "stderr_lre": 9.515467720746216,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.11995697021484375
+    },
+    "2": {
+     "constants_lre": 10.080311874672441,
+     "stderr_lre": 9.93111189894431,
+     "rss_lre": 11.0,
+     "flagged": false,
+     "silent": false,
+     "message": "`xtol` termination condition is satisfied.",
+     "seconds": 0.0172121524810791
+    }
+   }
+  }
+ ],
+ "law": [
+  {
+   "name": "planets",
+   "title": "The planets: sidereal orbital period against semi-major axis",
+   "n": 9,
+   "space": "log",
+   "known_law": "power",
+   "expected": "power law first; exponent within 0.001 of 1.5. Whether 1.5 lies inside its 95% interval is not expected either way: the data have 4 to 7 figures, enough to see the planets' masses.",
+   "first": "power",
+   "known_first": true,
+   "known_position": 1,
+   "ranking": [
+    {
+     "law": "power",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 89.00070033108562,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": 95.41308301932607,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 100.65184024838969,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 106.95287289748717,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 112.95175463621973,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "relaxation",
+     "delta_bic": 90.47404874164164,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logarithmic",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    },
+    {
+     "law": "linear",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 0.19930712245996707,
+     "b": 1.5001980882955328
+    },
+    "stderr": {
+     "a": 0.0012547453874339914,
+     "b": 0.0009448144113124028
+    },
+    "intervals": {
+     "a": [
+      0.1963620961588465,
+      0.20229631807932139
+     ],
+     "b": [
+      1.4979639572252892,
+      1.5024322193657764
+     ]
+    },
+    "residual_sd": 0.004606742688187813
+   },
+   "constants": {
+    "b": {
+     "known": 1.5,
+     "fitted": 1.5001980882955328,
+     "stderr": 0.0009448144113124028,
+     "low": 1.4979639572252892,
+     "high": 1.5024322193657764,
+     "inside": true
+    }
+   }
+  },
+  {
+   "name": "jupiter_regular",
+   "title": "Jupiter's regular moons: orbital period against semi-major axis",
+   "n": 8,
+   "space": "log",
+   "known_law": "power",
+   "expected": "power law first; exponent within 0.005 of 1.5.",
+   "first": "power",
+   "known_first": true,
+   "known_position": 1,
+   "ranking": [
+    {
+     "law": "power",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 69.66669823914935,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": 81.17809750689611,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 81.76215248140801,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 89.51993875206144,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 96.66681477652331,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": 2.0913374133711784,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "relaxation",
+     "delta_bic": 69.57383890509614,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logarithmic",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    },
+    {
+     "law": "linear",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 6.431764545960215e-09,
+     "b": 1.5001941726572556
+    },
+    "stderr": {
+     "a": 1.0580925593900634e-10,
+     "b": 0.0012786837801615557
+    },
+    "intervals": {
+     "a": [
+      6.178000432742716e-09,
+      6.695952132898396e-09
+     ],
+     "b": [
+      1.4970653461617114,
+      1.5033229991527999
+     ]
+    },
+    "residual_sd": 0.003419821841212685
+   },
+   "constants": {
+    "b": {
+     "known": 1.5,
+     "fitted": 1.5001941726572556,
+     "stderr": 0.0012786837801615557,
+     "low": 1.4970653461617114,
+     "high": 1.5033229991527999,
+     "inside": true
+    }
+   }
+  },
+  {
+   "name": "jupiter_irregular",
+   "title": "Jupiter's irregular moons: orbital period against semi-major axis",
+   "n": 107,
+   "space": "log",
+   "known_law": "power",
+   "expected": "power law first; exponent near 1.5, but the Sun's pull may move it outside its interval.",
+   "first": "power",
+   "known_first": true,
+   "known_position": 1,
+   "ranking": [
+    {
+     "law": "power",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "linear",
+     "delta_bic": 1332.1603534711126,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 1403.3285760024241,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": 1634.3924073657354,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 1864.3137724342305,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": 777.0923755805852,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 1170.9441217007097,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "relaxation",
+     "delta_bic": 1339.4491695002355,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 1534.881072231948,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logarithmic",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 6.4142637186922926e-09,
+     "b": 1.5004352336906326
+    },
+    "stderr": {
+     "a": 2.548214033482195e-12,
+     "b": 2.3587180581668972e-05
+    },
+    "intervals": {
+     "a": [
+      6.40921307049286e-09,
+      6.4193183469508915e-09
+     ],
+     "b": [
+      1.5003884646687096,
+      1.5004820027125556
+     ]
+    },
+    "residual_sd": 5.662024359911903e-05
+   },
+   "constants": {
+    "b": {
+     "known": 1.5,
+     "fitted": 1.5004352336906326,
+     "stderr": 2.3587180581668972e-05,
+     "low": 1.5003884646687096,
+     "high": 1.5004820027125556,
+     "inside": false
+    }
+   }
+  },
+  {
+   "name": "capacitor",
+   "title": "A capacitor discharging: voltage against time",
+   "n": 50,
+   "space": "log",
+   "known_law": "exponential",
+   "expected": "exponential first (or relaxation with its asymptote near zero).",
+   "first": "relaxation",
+   "known_first": false,
+   "known_position": 2,
+   "ranking": [
+    {
+     "law": "relaxation",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 192.3673504201695,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "linear",
+     "delta_bic": 423.41217809503496,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 424.9266517224429,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 548.0848187679112,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 196.28081751843797,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logarithmic",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "logarithmic needs every x > 0"
+    },
+    {
+     "law": "power",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "power needs every x > 0"
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "shifted_power needs every x > 0"
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 8.934717690499708,
+     "b": -2.0590650928724714
+    },
+    "stderr": {
+     "a": 0.041429782178272305,
+     "b": 0.008153832908445274
+    },
+    "intervals": {
+     "a": [
+      8.851804638514984,
+      9.018407372162804
+     ],
+     "b": [
+      -2.0754594727260516,
+      -2.0426707130188912
+     ]
+    },
+    "residual_sd": 0.01664061260671283
+   },
+   "constants": {}
+  },
+  {
+   "name": "cooling",
+   "title": "A mug of water cooling: temperature against time",
+   "n": 222,
+   "space": "log",
+   "known_law": "relaxation",
+   "expected": "relaxation first among the library's laws, with clear misfit: the known answer is that the simple law is not exact.",
+   "first": "relaxation",
+   "known_first": true,
+   "known_position": 1,
+   "ranking": [
+    {
+     "law": "relaxation",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 609.7508068882878,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "linear",
+     "delta_bic": 745.0680182971748,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 845.8853405930354,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 1118.2943993390354,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 615.154481100288,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    },
+    {
+     "law": "logarithmic",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "logarithmic needs every x > 0"
+    },
+    {
+     "law": "power",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "power needs every x > 0"
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "shifted_power needs every x > 0"
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": null,
+     "eligible": false,
+     "reason": "the fitted law is not finite at every x (or not positive)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "c": 25.628362889931555,
+     "a": 59.48408109231491,
+     "tau": 55.32040639771935
+    },
+    "stderr": {
+     "c": 0.1468297562693626,
+     "a": 0.47041887375399416,
+     "tau": 0.7547087643498342
+    },
+    "intervals": {
+     "c": [
+      25.338982676729366,
+      25.917743103133745
+     ],
+     "a": [
+      58.55695353016374,
+      60.41120865446608
+     ],
+     "tau": [
+      53.83298457885819,
+      56.80782821658052
+     ]
+    },
+    "residual_sd": 0.026457559874256867
+   },
+   "constants": {}
+  },
+  {
+   "name": "puromycin_treated",
+   "title": "An enzyme's reaction rate against substrate concentration (Puromycin-treated)",
+   "n": 12,
+   "space": "log",
+   "known_law": "michaelis_menten",
+   "expected": "Michaelis-Menten first (it is not in Kepler's library and is offered here as one more candidate, the same for every set).",
+   "first": "logarithmic",
+   "known_first": false,
+   "known_position": 2,
+   "ranking": [
+    {
+     "law": "logarithmic",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": 1.9329269363254937,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": 2.1631698628185703,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "relaxation",
+     "delta_bic": 3.1197465467339143,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 6.361464765139637,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "power",
+     "delta_bic": 7.223515215424527,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "linear",
+     "delta_bic": 21.308221870660216,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 24.027204684904763,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 27.976168449874653,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 30.655393369349238,
+     "eligible": true,
+     "reason": ""
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 203.58288477524454,
+     "b": 0.052851741966515334
+    },
+    "stderr": {
+     "a": 12.531106822594653,
+     "b": 0.008408902689076908
+    },
+    "intervals": {
+     "a": [
+      177.49189058600223,
+      233.5092089930057
+     ],
+     "b": [
+      0.034115539182411225,
+      0.07158794475061944
+     ]
+    },
+    "residual_sd": 0.1294961018784091
+   },
+   "constants": {}
+  },
+  {
+   "name": "puromycin_untreated",
+   "title": "An enzyme's reaction rate against substrate concentration (untreated)",
+   "n": 11,
+   "space": "log",
+   "known_law": "michaelis_menten",
+   "expected": "Michaelis-Menten first.",
+   "first": "logarithmic",
+   "known_first": false,
+   "known_position": 5,
+   "ranking": [
+    {
+     "law": "logarithmic",
+     "delta_bic": 0.0,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "power",
+     "delta_bic": 5.426469995440158,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "relaxation",
+     "delta_bic": 2.089960117981178,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "logistic",
+     "delta_bic": 4.707546445407438,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "michaelis_menten",
+     "delta_bic": 6.717821675794639,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "linear",
+     "delta_bic": 21.765538808491772,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential",
+     "delta_bic": 24.66085180605484,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "exponential_area",
+     "delta_bic": 29.24922099214201,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "constant",
+     "delta_bic": 31.20868124638585,
+     "eligible": true,
+     "reason": ""
+    },
+    {
+     "law": "shifted_power",
+     "delta_bic": 2.3783473198801843,
+     "eligible": false,
+     "reason": "ill-conditioned fit (cancelling terms or unidentifiable constants)"
+    }
+   ],
+   "known_fit": {
+    "params": {
+     "a": 150.96465908466396,
+     "b": 0.0360905908253411
+    },
+    "stderr": {
+     "a": 8.469889717006406,
+     "b": 0.005935286971990697
+    },
+    "intervals": {
+     "a": [
+      132.97048329630806,
+      171.39388928716923
+     ],
+     "b": [
+      0.022664038888389477,
+      0.04951714276229272
+     ]
+    },
+    "residual_sd": 0.11394660352457885
+   },
+   "constants": {}
+  }
+ ],
+ "constant": [
+  {
+   "name": "newcomb",
+   "title": "Newcomb's passage times of light, 1882 (third series)",
+   "n": 66,
+   "true": 33.02,
+   "expected": "two wild runs (-44 and -2) pull the mean down; Stigler found most estimators miss the true value for this series.",
+   "mean": 26.21212121212121,
+   "stderr": 1.3226580484239594,
+   "low": 23.570590683773936,
+   "high": 28.853651740468486,
+   "inside": false,
+   "median": 27.0,
+   "misses_by": 5.147119314769877,
+   "robust": {
+    "value": 27.3913819608079,
+    "stderr": 0.6500297028054786,
+    "low": 26.09318299975429,
+    "high": 28.689580921861513,
+    "inside": false,
+    "scale": 5.013564254884386,
+    "misses_by": 8.659016680160024
+   }
+  },
+  {
+   "name": "michelson",
+   "title": "Michelson's speed of light in air, 1879 (five experiments of twenty runs)",
+   "n": 100,
+   "true": 734.5,
+   "expected": "a famous systematic error: the measurements sit well above the true value, and the experiments differ from one another.",
+   "mean": 852.4,
+   "stderr": 7.901054781905183,
+   "low": 836.7225931663307,
+   "high": 868.0774068336692,
+   "inside": false,
+   "median": 850.0,
+   "misses_by": -14.922058288978315,
+   "robust": {
+    "value": 852.4114353280627,
+    "stderr": 8.30126969069541,
+    "low": 835.9399152880943,
+    "high": 868.882955368031,
+    "inside": false,
+    "scale": 78.6087037630301,
+    "misses_by": -14.204024169968276
+   },
+   "groups": {
+    "count": 5,
+    "means": [
+     909.0,
+     856.0,
+     845.0,
+     820.5,
+     831.5
+    ],
+    "lack_of_fit": {
+     "F": 4.2878025252621725,
+     "df1": 4,
+     "df2": 95,
+     "p": 0.0031144460474563118
+    },
+    "equal_scatter": {
+     "chi2": 11.551764981901371,
+     "p": 0.02101512472070328,
+     "ratio": 1.9352142408756468
+    }
+   }
+  },
+  {
+   "name": "cavendish",
+   "title": "Cavendish's density of the earth, 1798 (29 determinations, as he analysed them)",
+   "n": 29,
+   "true": 5.517,
+   "expected": "close to the true value; Cavendish's own mean was 5.48 (with one value he misread as 5.88, kept here as he analysed it).",
+   "mean": 5.4479310344827585,
+   "stderr": 0.04102858342327214,
+   "low": 5.363887791180786,
+   "high": 5.531974277784731,
+   "inside": true,
+   "median": 5.46,
+   "misses_by": 1.6834352969170439,
+   "robust": {
+    "value": 5.458695652173914,
+    "stderr": 0.04230980608433135,
+    "low": 5.372027943222798,
+    "high": 5.5453633611250295,
+    "inside": true,
+    "scale": 0.21252065583161156,
+    "misses_by": 1.3780339174770802
+   }
+  }
+ ],
+ "certified_judged": {
+  "passed": true,
+  "checks": {
+   "constants_lre": {
+    "value": 6.415200762660985,
+    "mark": 4.0,
+    "passed": true
+   },
+   "stderr_lre": {
+    "value": 5.494701561107832,
+    "mark": 3.0,
+    "passed": true
+   },
+   "silent_failures": {
+    "value": 0,
+    "mark": 0,
+    "passed": true
+   }
+  }
+ },
+ "code": {
+  "commit": "642892e61ad58c47d34ebf6fefaeef4aff0c7835",
+  "dirty": false
+ },
+ "kepler_version": "0.1.0",
+ "python": "3.12.3",
+ "numpy": "2.5.5",
+ "seconds": 1.8224167823791504
+}

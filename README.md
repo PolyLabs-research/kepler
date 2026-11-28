@@ -11,6 +11,16 @@ Kepler finds closed-form laws in numerical data. It has two halves:
   data, and an MCP server through which a language model can propose an equation and have
   `kepler` fit it.
 
+**Findings so far.** Used by lattice-lab ([polylabs-research.net](https://polylabs-research.net)) on
+LatticeLife's cellular automata, the library has found several things. Each was tested by
+predictions registered before the runs:
+- exact period laws for parity rules on three lattices, several of them since proved;
+- period laws for 42 linear rules, 38 never studied, confirmed blind at thousands of new sizes;
+- a logarithmic settling-time law with universal fluctuations;
+- a conserved parity.
+
+See [What it has found](#what-it-has-found).
+
 ## The `kepler` library
 
 ```bash
@@ -45,6 +55,70 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   test of held-out points.
 - The MCP server gains `fit_skeleton`: a language model proposes an equation and gets its
   constants fitted. `verify_equation` never refits.
+
+### Repeated runs: error bars from the runs themselves
+
+An experiment run several times at each setting can hand Kepler the runs and let it make the
+error bars (`kepler.runs`). The scatter of the runs about their own setting's mean is pooled
+over the settings, with its degrees of freedom kept, so the tests use Student's t and F
+instead of the normal and chi-square, which matters when there are few runs.
+
+```python
+import kepler
+
+runs = kepler.summarise(x, y, space="log")   # one row per run; rows grouped by setting
+f = kepler.fit_runs("power", runs)           # the law fitted to the settings' means
+kepler.intervals(f)                          # 95% intervals; an amplitude's on the log scale
+kepler.lack_of_fit(f, runs)                  # the law's shape against the runs' own scatter
+runs.homogeneity()                           # is the scatter the same at every setting?
+
+new = kepler.summarise(x_new, y_new, space="log")
+kepler.heldout_test(f, new)                  # predictions against settings the fit never saw
+```
+
+Why it matters: a setting's own scatter from four runs is off by a factor of 1.6 either way
+one time in ten, and treated as exact it makes a true law fail its held-out test far more often
+than it should. The benchmark (`benchmark/`) measured it: with 3 runs per setting, 16% of the
+time at the 1% level; with `kepler.runs`, 0.9% to 1.1% at every count from 1 to 20 runs
+(a registered run, 2000 questions per cell).
+
+When a run can go wild (a mis-set instrument, a crashed simulation that still printed a
+number), ask for robust summaries. Each setting's value is then a Huber location (runs within
+1.345 scales count fully, runs further out by less), with one scale shared by every setting and
+estimated with the locations, so it depends on no law:
+
+```python
+runs = kepler.summarise(x, y, space="log", robust=True)
+f = kepler.fit_runs("power", runs)
+new = kepler.summarise(x_new, y_new, space="log", robust=True, scale=f.robust_scale)
+kepler.heldout_test(f, new)                  # held-out runs summarised with the fit's scale
+```
+
+The held-out runs are summarised with the fit's scale, fixed before they were measured, and
+`heldout_test` refuses runs summarised any other way.
+
+The benchmark measured what it is worth (a registered run): with 5% of runs wild, plain means
+make a true law fail its held-out test at the 1% level 5.5% to 11% of the time and robust
+summaries 1.1% to 1.9%, with intervals 0.48 to 0.83 as wide; with clean runs both are at
+the nominal rate, and robust intervals are 3% to 5% wider. Huber's scale is counted at its
+efficiency, 0.66 of the degrees of freedom of a standard deviation (`Runs.error_dof`).
+
+### Errors in x
+
+When x is measured with error too, give both:
+
+```python
+f = kepler.fit("power", x, y, sigma=sy, sigma_x=sx, space="log", absolute_sigma=True)
+kepler.effective_sigma(f, x_new, sy_new, sx_new)   # the same errors at held-out points
+```
+
+Each residual is divided by sqrt(sigma^2 + (f'(x) sigma_x)^2), the law's own slope at x carrying
+the x error into y, taken at the constants being fitted. For a straight line that is the
+maximum-likelihood fit with errors in both (what orthogonal distance regression solves); for a
+curved law its first-order form. Leaving x errors out matters: in the benchmark, with x errors
+of 6% a true power law failed its goodness of fit 99% of the time and its intervals held the
+truth 34% of the time; with `sigma_x`, 1.1% and 95%. The slope it gives is centred on the truth
+(median), with the long right tail such slopes have.
 
 ### Comparing laws, and designing the experiment
 
@@ -108,7 +182,9 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   and products of number-theoretic features, in exact arithmetic. The features include the odd
   part of n, its 2-adic part 2^v(n), and the multiplicative order and suborder of 2 modulo the
   odd part (ord and sord, the least j with 2^j = +-1), with 2^ord - 1 and 2^sord - 1: the
-  quantities periods of linear (XOR) automata are built from. Each law says how many points
+  quantities periods of linear (XOR) automata are built from. It also includes the periods of
+  the 1D linear rules 60, 90 and 150 on n and on odd(n) cells, computed exactly, so that a law
+  can tie a lattice rule to a 1D one. Each law says how many points
   determined it and how many more confirmed it; laws that agree on the data but part beyond it
   are reported as rivals, and `integer_laws.disagreement` names the next n that would decide.
 - Conserved quantities: `find_invariants(runs, modulus=2)` finds the integer combinations of
@@ -117,7 +193,8 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   bookkeeping identities do not explain.
 - Is a constant a known number? `identify(0.3341, 0.0053)` lists closed forms (p/q, p/q times
   pi, e, sqrt 2, ..., square roots) and named constants (`KNOWN`: 2D percolation and Ising
-  exponents, directed percolation, KPZ, coarsening, percolation thresholds) within the error
+  exponents, directed percolation, KPZ, coarsening, percolation thresholds, and the Gumbel law's
+  shape constants for extreme values) within the error
   bar, simplest first, each with `p_chance`, the chance that a match that simple and that close
   would turn up anyway at that error bar. `identify_fit(fit)` does every constant of a fit.
 
@@ -126,10 +203,27 @@ the package modules, so the scripts and tests there run unchanged from inside th
 
 ## What it has found
 
-[lattice-lab](https://github.com/tripptytrip/lattice-lab) uses the library as the fitting half
+lattice-lab ([polylabs-research.net](https://polylabs-research.net)) uses the library as the fitting half
 of a law-discovery loop over [LatticeLife](https://github.com/PolyLabs-research/gameoflife_advanced)
-cellular automata. Each law's predictions are registered before the runs that test them. In that
-loop:
+cellular automata. Each law's predictions are registered before the runs that test them. Each
+finding below gives the tool that made it and how the law fared. Where reasoning after the fact
+went beyond the tools, it says so.
+
+| Finding | Tool | Status | Write-up |
+| --- | --- | --- | --- |
+| Square parity rule B1357/S1357: P(n) = 2^v(n) (2^sord(n) - 1) | `find_integer_laws` | confirmed in advance at every n up to 200; proved for odd parts up to 999 except ten | [parity.html](https://polylabs-research.net/parity.html) |
+| Hexagon parity rule B135/S135 | `find_integer_laws` | its first law was refuted at 3 of 70 sizes; the corrected law, 2 P90(n), was found by reasoning, then **proved for every even n**; with rule periods added to its vocabulary, Kepler now finds it itself | [parity.html](https://polylabs-research.net/parity.html) |
+| Triangle parity rules | `find_integer_laws` | confirmed at 154 sizes; the factor 2 * 2^v(n) is proved; the odd part is checked by machine for odd parts up to 999 except ten | [parity.html](https://polylabs-research.net/parity.html) |
+| 42 linear rules built from neighbour shells, 38 never studied | `find_integer_laws` | blind: all 34 rules that got a law kept a registered one at 1,930 new pairs, and again at 624 harder pairs up to n = 400 | [atlas.html](https://polylabs-research.net/atlas.html) |
+| Which of those laws a rule gets, from its polynomial alone | reasoning after the fact | registered and **refuted** on 116 new rules (7 of 113 predictions failed); the failures showed two more mechanisms, then predicted exactly. A refined version, registered on 344 more rules, held at 11,315 of 11,358 predictions and was **refuted**; its failures showed a third mechanism, then predicted exactly | [atlas.html](https://polylabs-research.net/atlas.html) |
+| B2/S34 settling time on the hexagon grows like log L | `rank`, held-out test | replicated on tori up to 1024; a log law across eight random rules on four lattice types | [settling.html](https://polylabs-research.net/settling.html) |
+| Fluctuations of settling time match Gumbel's law | `compare_sharing`; `identify` | one shape and one ratio of spread to growth, shared across lattice types and matching Gumbel's values; `identify` cannot yet name the class unaided | [settling.html](https://polylabs-research.net/settling.html) |
+| Cumulative births under B1357/S1357 are always even | `find_invariants` | found in the data, then proved | in lattice-lab, private for now |
+
+Where things stand, and what is open, is on the site,
+[polylabs-research.net](https://polylabs-research.net). lattice-lab's repository is private for now.
+
+In more detail:
 
 - **Exact period laws** from `find_integer_laws`. For the square XOR rule B1357/S1357 it found
   P(n) = 2^v(n) (2^sord(n) - 1), and for the parity rules on the hexagonal and triangular
@@ -139,16 +233,54 @@ loop:
 - **A conserved quantity** from `find_invariants`: under the XOR rule, cumulative births are
   always even. Found in the data, it then had a short proof.
 - **A settling-time law** chosen by `rank` with a held-out test: on the hexagonal lattice, B2/S34
-  soups settle in time that grows with the logarithm of the torus size, not with a power of it
-  (one answer, to replicate with more seeds or larger tori).
-- **A gap.** For odd parts of at least 5, the hexagon's correct period is 2 * 2^v(n) times rule
-  90's period on the odd part: two hexagon generations are three passes of the 1D rule 90. `find_integer_laws` has no feature
-  for another automaton's period, so it could not have proposed that law. The refutation and
-  the proof came from lattice-lab's registered test and reasoning added afterwards.
+  soups settle in time that grows with the logarithm of the torus size, not with a power of it.
+  A registered replication on tori up to 1024 confirmed it and rejected the power law. So did a
+  registered test of eight random rules on four lattice types. Across those eight, the
+  fluctuations share one shape and one ratio of spread to growth, both consistent with the
+  Gumbel law for the largest of many light-tailed times. With more soups, B2/S34's ratio is the
+  same; an apparent exception in the first replication was a low draw. The Gumbel constants were added to
+  `KNOWN` for that test; at its error bars, `identify` finds them among hundreds of equally
+  good matches, so it cannot yet name the class unaided.
+- **A gap, then closed.** For odd parts of at least 5, the hexagon's correct period is 2 * 2^v(n)
+  times rule 90's period on the odd part: two hexagon generations are three passes of the 1D
+  rule 90. `find_integer_laws` had no feature for another automaton's period, so it could not
+  have proposed that law; the refutation and the proof came from lattice-lab's registered test
+  and reasoning added afterwards. The search now includes the periods of the 1D linear rules
+  (60, 90, 150, on n and on odd(n) cells). In a registered replay it lists the corrected law,
+  `2*P90(n)`, beside the formula on the discovery data, names n = 74 as the size that decides,
+  and on the data up to 200 keeps the right law on every lattice. That shows capability, in
+  hindsight; simplicity alone would have picked the rule-90 law on every lattice, wrongly for
+  three of them.
+- **A blind test.** `find_integer_laws` proposed period laws for 42 linear rules built from
+  neighbour shells on three lattices, 38 of them unstudied. It worked from tori up to 60, and
+  every law it listed, tied rivals included, was registered. Checked exactly at 1,930 new
+  (rule, size) pairs up to n = 160:
+  - every one of the 34 rules that got a law kept one;
+  - its first-ranked law held for 19 rules, and a registered rival for the other 15;
+  - its laws include `P150(n)` for two square rules and `2*P150(n)` for a hexagonal one.
 
-The write-ups, with what was known before and what was not, are lattice-lab's
-[docs/xor-periods.md](https://github.com/tripptytrip/lattice-lab/blob/ccr-ab9f0bb1-qb20sx/docs/xor-periods.md)
-and [docs/parity-lattices.md](https://github.com/tripptytrip/lattice-lab/blob/ccr-ab9f0bb1-qb20sx/docs/parity-lattices.md).
+  Ranking still prefers the shorter rule-90 law. Listing the rivals is what made the test
+  decisive. A second registered round confirmed all 34 laws at 624 sizes up to n = 400, chosen
+  where the rivals part.
+
+  Which family a rule's law falls in comes from reasoning, not from Kepler. A rule whose
+  polynomial factors into 1D passes gets a 1D rule's period; the others mostly reach the full
+  bound. This was registered on 116 rules nobody had computed, and 7 of its 113 predictions
+  failed: perfect cubes, a rule on every third cell, and four single-size accidents. A refined
+  version, covering cubes and dilations, was registered on 344 more rules across the three
+  lattices: 11,358 predictions, small sizes included. 43 failed (0.4%). Every cube and dilation
+  prediction held. One rule turned out to be a twisted power, and an expectation written during
+  the run predicted all 34 of its sizes. The rest are coincidences in small fields, plus one open
+  case at m = 37. That case has since been answered: in lattice-lab's fourth pilot an AI agent
+  found the mechanism, half-Frobenius confinement, and proved it in Lean
+  ([atlas.html#m37](https://polylabs-research.net/atlas.html#m37)).
+
+The write-ups, with what was known before and what was not, are in lattice-lab, which is private
+for now. The site covers all of these findings but the conserved quantity:
+[parity.html](https://polylabs-research.net/parity.html),
+[atlas.html](https://polylabs-research.net/atlas.html),
+[settling.html](https://polylabs-research.net/settling.html), and for what is proved in Lean,
+[proofs.html](https://polylabs-research.net/proofs.html).
 
 ## Galileo Trainer
 
