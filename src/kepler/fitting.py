@@ -66,6 +66,7 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
+    TOLERANCES,
     RefineResult,
     _check_space,
     _point_weights,
@@ -508,7 +509,7 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
 
     try:
         sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac=jacobian, method="trf",
-                            x_scale="jac", max_nfev=max_nfev)
+                            x_scale="jac", max_nfev=max_nfev, **TOLERANCES)
     except Exception as exc:  # scipy raises on a non-finite start
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
     return [float(v) for v in sol.x], False, str(sol.message)

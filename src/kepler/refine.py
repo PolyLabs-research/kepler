@@ -47,6 +47,11 @@ from scipy.optimize import least_squares
 from kepler.expression import X
 
 _PENALTY = 1e6
+# Every least-squares fit stops on these tolerances, not SciPy's defaults (1e-8). In a flat
+# valley the sum of squares settles long before the constants: with the defaults NIST's ENSO
+# problem came out with its sum of squares right to 8.5 digits and its constants to 3.1
+# (benchmark/HISTORY.md). 1e-15 is just above double precision's epsilon.
+TOLERANCES = {"ftol": 1e-15, "xtol": 1e-15, "gtol": 1e-15}
 ILL_CONDITIONED_RATIO = 10.0     # top-level term rms / signal rms (legit sums stay well below)
 ILL_CONDITIONED_COND = 1e12      # Jacobian condition number at the solution
 AR_STATIONARY_MARGIN = 0.99      # max characteristic-root modulus for a stationary AR
@@ -357,7 +362,7 @@ def _fit_parametrized(
         p_start = np.clip(p_start, -bound * (1 - 1e-9), bound * (1 - 1e-9))
 
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
+        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs, **TOLERANCES)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"optimiser failed: {exc}")
 
@@ -640,7 +645,7 @@ def refine_ode(
         p_start = np.clip(p0, -bound * (1 - 1e-9), bound * (1 - 1e-9))
 
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
+        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs, **TOLERANCES)
     except Exception as exc:
         out.update(rmse=_as_float(rmse0), r2=_as_float(r_squared(pred0, y)),
                    message=f"optimiser failed: {exc}")

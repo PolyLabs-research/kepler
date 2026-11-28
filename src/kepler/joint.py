@@ -45,7 +45,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import _check_space, _point_weights
+from kepler.refine import TOLERANCES, _check_space, _point_weights
 
 
 @dataclass(eq=False)
@@ -309,7 +309,8 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         j = j * weights[:, None]
         return np.where(np.isfinite(j), j, 0.0)
 
-    sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev)
+    sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev,
+                        **TOLERANCES)
     theta = sol.x
     resid = (on_space(theta) - target) * weights
     if not np.all(np.isfinite(resid)):
