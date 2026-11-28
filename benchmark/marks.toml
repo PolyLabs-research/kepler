@@ -96,3 +96,24 @@ gain_runs_min = 5
 gain_on_heavy_tails_mean = 0.8
 # The plain method with wild runs, as before: at least five times the nominal rate on average.
 plain_wild_reject_1_min = 0.05
+
+[xerrors]
+# benchmark/xerrors.py, registered run: salt 22 (no run has used it), 2000 questions per cell,
+# the cases and sizes of the first look (salt 21, results/xerrors-look.md). Written 2026-11-28,
+# after the look and before the registered run. The effective variance (fit's sigma_x) unless it
+# says otherwise.
+#
+# A true law at the 1% level: its held-out test fails at most 2.5% of the time in every cell
+# (the look's worst was 1.7%, the line with the largest x errors; 1% plus the Monte Carlo
+# allowance for the largest of 6 cells of 2000 and some for the first-order approximation), and
+# its goodness of fit at most 2%.
+effective_held_1_max = 0.025
+effective_gof_1_max = 0.02
+# Each constant's 95% interval holds the true value at least 93% of the time in every cell.
+effective_coverage_min = 0.93
+# The slope's or exponent's mean relative error at most 0.5% in every cell (the look: 0.27%).
+effective_bias_max = 0.005
+# Leaving the x errors out, the claim the look made: with the largest x errors a true law fails
+# its goodness of fit at the 1% level at least 30% of the time, in both cases (the look: 55% and
+# 99%).
+ignore_large_gof_1_min = 0.3
