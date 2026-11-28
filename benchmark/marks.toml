@@ -42,3 +42,30 @@ coverage_mean_min = 0.945
 # runs per setting a true law fails its test at the 1% level at least five times as often as it
 # should, averaged over the laws and spreads (the look gave 16%).
 today_3_runs_reject_1_min = 0.05
+
+[robust]
+# benchmark/robust.py, registered run: salt 13 (no run has used it), 2000 questions per cell, the
+# laws, runs per setting and kinds of scatter of the first look (salt 11, results/robust-look.md),
+# with Huber's small-sample correction, which was added after the look and checked on salt 12 at
+# 3 to 5 runs. Written 2026-11-28, before the registered run. The robust method unless it says
+# otherwise.
+#
+# A true law's held-out test at the 1% level. With normal scatter, at most 2.5% in every cell (the
+# look's worst was 1.9%, uncorrected; robust summaries are known to run a little hot at 3 to 5
+# runs, and this bounds how hot). With any scatter, at most 4% in every cell, where the plain
+# method's wild cells reached 13%; averaged over all 45 cells, between 0.8% and 2%.
+robust_reject_1_normal_max = 0.025
+robust_reject_1_cell_max = 0.04
+robust_reject_1_mean_low = 0.008
+robust_reject_1_mean_high = 0.02
+# Each constant's 95% interval holds the true value at least 92% of the time in every cell.
+robust_coverage_cell_min = 0.92
+# What it costs and saves, by the median width of the exponent's interval, robust over plain:
+# with normal scatter at most 1.05 in every cell (Huber keeps 95% of the mean's efficiency);
+# with wild or t3 scatter at 5 runs or more, at most 0.8 on average (the look: 0.66).
+cost_on_normal_max = 1.05
+gain_runs_min = 5
+gain_on_heavy_tails_mean = 0.8
+# The plain method, the claim the look made about it: with wild runs a true law fails its test
+# at the 1% level at least five times as often as it should, averaged over the wild cells.
+plain_wild_reject_1_min = 0.05

@@ -52,9 +52,11 @@ setting's value is instead a Huber M-estimate of location (runs within c = 1.345
 count fully, runs further out by c scales over their distance), with one scale shared by every
 setting and estimated with the locations from the runs' deviations from their own setting's
 location (Huber's "Proposal 2", on N - K degrees of freedom), so that it too depends on no law.
-A setting's value then has variance v / n, where v comes from the sandwich formula
+A setting's value then has variance v / n, where v comes from the sandwich formula with
+Huber's small-sample correction K^2,
 
-    v = s^2 [sum psi(r / s)^2 / (N - K)] / [mean psi'(r / s)]^2,
+    v = K^2 s^2 [sum psi(r / s)^2 / (N - K)] / [mean psi'(r / s)]^2,
+    K = 1 + (K settings / N runs) (1 - m) / m,  m = mean psi'(r / s),
 
 which follows the deviations actually seen: about 1.05 s^2 for normal scatter (95% of the
 mean's efficiency) and less than the plain variance when there are outlying runs. The tests use
@@ -258,7 +260,11 @@ def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional
     u = (z - m[index]) / s
     psi = np.clip(u, -c, c)
     inside = float(np.mean(np.abs(u[informing]) <= c)) if np.any(informing) else 1.0
-    v = s * s * (float(np.sum(psi * psi)) / dof) / max(inside, 1e-12) ** 2
+    inside = max(inside, 1e-12)
+    # Huber's small-sample correction (Robust Statistics, 1981, sec. 7.6): the sandwich runs
+    # small by K^2, K = 1 + (p / N) var(psi') / mean(psi')^2, with p = k locations and N runs.
+    correction = (1.0 + (k / n) * (1.0 - inside) / inside) ** 2
+    v = correction * s * s * (float(np.sum(psi * psi)) / dof) / inside ** 2
     return m, s, v
 
 

@@ -109,18 +109,26 @@ def judge(result: dict, marks: dict) -> dict:
     cost = [c["robust"]["width_b"] / c["plain"]["width_b"] for c in clean]
     wild = [c for c in cells if c["scatter"] != "normal" and c["runs"] >= marks["gain_runs_min"]]
     gain = [c["robust"]["width_b"] / c["plain"]["width_b"] for c in wild]
+    normal_r1 = [c["robust"]["reject_1"] for c in cells if c["scatter"] == "normal"]
+    plain_wild = [c["plain"]["reject_1"] for c in cells if c["scatter"] == "wild"]
     checks = {
+        "robust_reject_1_normal_max": (max(normal_r1), "<=", marks["robust_reject_1_normal_max"]),
         "robust_reject_1_cell_max": (max(r1), "<=", marks["robust_reject_1_cell_max"]),
         "robust_reject_1_mean": (float(np.mean(r1)), "in",
                                  [marks["robust_reject_1_mean_low"], marks["robust_reject_1_mean_high"]]),
         "robust_coverage_cell_min": (min(cover), ">=", marks["robust_coverage_cell_min"]),
         "cost_on_normal_max": (max(cost), "<=", marks["cost_on_normal_max"]),
         "gain_on_heavy_tails_mean": (float(np.mean(gain)), "<=", marks["gain_on_heavy_tails_mean"]),
+        "plain_wild_reject_1_min": (float(np.mean(plain_wild)), ">=", marks["plain_wild_reject_1_min"]),
     }
     out = {}
     for name, (value, op, mark) in checks.items():
-        ok = {"<=": value <= mark if op == "<=" else None, ">=": value >= mark if op == ">=" else None,
-              "in": (mark[0] <= value <= mark[1]) if op == "in" else None}[op]
+        if op == "<=":
+            ok = value <= mark
+        elif op == ">=":
+            ok = value >= mark
+        else:
+            ok = mark[0] <= value <= mark[1]
         out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(ok)}
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
