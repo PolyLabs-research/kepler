@@ -15,3 +15,30 @@ stderr_lre = 3.0        # every standard error right to 3
 # From either starting value: a fit whose constants are not right to 4 digits must say so
 # (success False, or ill_conditioned True) instead of returning them as an answer.
 silent_failures = 0
+
+[calibration]
+# benchmark/calibration.py, registered run: salt 2 (a stream no run has used), 2000 questions
+# per cell, the laws, settings, runs per setting and spreads of the first look (salt 1, whose
+# results are in results/calibration-look.md). Written 2026-11-28, after the look and before the
+# registered run. Each mark is for the new method (kepler.runs) unless it says otherwise.
+#
+# A true law's held-out test at the 1% level. In every cell at most 2%: 1% plus the Monte Carlo
+# allowance for the largest of 84 cells of 2000 (about 0.6%) and a little for the laws that are
+# not linear in their constants on the log scale. Averaged over the cells, within 0.2% of 1%
+# (the mean's own Monte Carlo error is 0.02%).
+reject_1_cell_max = 0.02
+reject_1_mean_low = 0.008
+reject_1_mean_high = 0.012
+# The same at the 5% level.
+reject_5_cell_max = 0.07
+reject_5_mean_low = 0.045
+reject_5_mean_high = 0.055
+# Each constant's 95% interval (kepler.intervals) holds the true value: in every cell and for
+# every constant at least 93% (0.95 less the allowance for the smallest of 132 at 2000, about
+# 1.5%, and a little for the nonlinear laws); averaged over all of them at least 94.5%.
+coverage_cell_min = 0.93
+coverage_mean_min = 0.945
+# Today's method (lattice-lab's and research-loop's), the claim the look made about it: with 3
+# runs per setting a true law fails its test at the 1% level at least five times as often as it
+# should, averaged over the laws and spreads (the look gave 16%).
+today_3_runs_reject_1_min = 0.05

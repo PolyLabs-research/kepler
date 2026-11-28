@@ -41,6 +41,7 @@ import platform
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -202,8 +203,41 @@ def _commit() -> dict:
     return {"commit": head.stdout.strip() or None, "dirty": bool(dirty.stdout.strip())}
 
 
+def judge(result: dict, marks: dict) -> dict:
+    """The registered run against benchmark/marks.toml [calibration]."""
+    cells = result["cells"]
+    r1 = [c["reject"]["runs"]["0.01"] for c in cells]
+    r5 = [c["reject"]["runs"]["0.05"] for c in cells]
+    cover = [v for c in cells for v in c["coverage"]["runs"].values()]
+    today3 = [c["reject"]["condensed"]["0.01"] for c in cells if c["runs"] == 3]
+    mean = lambda v: float(np.mean(v))  # noqa: E731
+    checks = {
+        "reject_1_cell_max": (max(r1), "<=", marks["reject_1_cell_max"]),
+        "reject_1_mean": (mean(r1), "in", [marks["reject_1_mean_low"], marks["reject_1_mean_high"]]),
+        "reject_5_cell_max": (max(r5), "<=", marks["reject_5_cell_max"]),
+        "reject_5_mean": (mean(r5), "in", [marks["reject_5_mean_low"], marks["reject_5_mean_high"]]),
+        "coverage_cell_min": (min(cover), ">=", marks["coverage_cell_min"]),
+        "coverage_mean_min": (mean(cover), ">=", marks["coverage_mean_min"]),
+        "today_3_runs_reject_1_min": (mean(today3), ">=", marks["today_3_runs_reject_1_min"]),
+    }
+    out = {}
+    for name, (value, op, mark) in checks.items():
+        passed = {"<=": lambda: value <= mark, ">=": lambda: value >= mark,
+                  "in": lambda: mark[0] <= value <= mark[1]}[op]()
+        out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(passed)}
+    return {"passed": all(c["passed"] for c in out.values()), "checks": out}
+
+
 def render(result: dict) -> str:
     lines = [f"# Calibration: salt {result['salt']}, {result['replicates']} questions per cell", ""]
+    if result.get("judged"):
+        j = result["judged"]
+        lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml [calibration].", "",
+                  "| Check | Value | Mark | |", "| --- | --- | --- | --- |"]
+        for name, c in j["checks"].items():
+            mark = f"{c['mark'][0]} to {c['mark'][1]}" if c["op"] == "in" else f"{c['op']} {c['mark']}"
+            lines.append(f"| {name} | {c['value']:.4f} | {mark} | {'pass' if c['passed'] else 'FAIL'} |")
+        lines.append("")
     lines += [
         "The share of questions in which a TRUE law failed its held-out test (it should be the "
         "level itself), and the worst share of 95% intervals of its constants that held the "
@@ -252,6 +286,7 @@ def main(argv=None) -> None:
     parser.add_argument("--replicates", type=int, default=1000)
     parser.add_argument("--out", type=Path, required=True, help="path without extension")
     parser.add_argument("--laws", nargs="*", default=list(TRUE_LAWS))
+    parser.add_argument("--judge", action="store_true", help="judge against marks.toml [calibration]")
     args = parser.parse_args(argv)
     start = time.time()
     cells = []
@@ -275,6 +310,9 @@ def main(argv=None) -> None:
         "numpy": np.__version__,
         "seconds": time.time() - start,
     }
+    if args.judge:
+        marks = tomllib.loads((Path(__file__).resolve().parent / "marks.toml").read_text())
+        result["judged"] = judge(result, marks["calibration"])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.with_suffix(".json").write_text(json.dumps(result, indent=1))
     args.out.with_suffix(".md").write_text(render(result))
