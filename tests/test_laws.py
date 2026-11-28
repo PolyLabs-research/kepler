@@ -107,3 +107,17 @@ def test_get_law():
     assert get_law("power").formula == "a*x**b"
     with pytest.raises(ValueError, match="unknown law"):
         get_law("cubic")
+
+
+def test_a_small_amplitude_survives_the_guess():
+    """A power law in kilometres and days has an amplitude near 1e-8: the guess keeps it."""
+    import numpy as np
+
+    from kepler import LAWS, fit
+
+    x = np.array([1.1e7, 1.5e7, 2.1e7, 2.4e7, 2.9e7])
+    y = 6.4e-9 * x ** 1.5
+    a, b = LAWS["power"].initial(x, y)
+    assert a == pytest.approx(6.4e-9, rel=1e-6) and b == pytest.approx(1.5)
+    result = fit("power", x, y * (1 + 0.001 * np.sin(x)), space="log")
+    assert result.success and not result.ill_conditioned and abs(result.value("b") - 1.5) < 1e-3

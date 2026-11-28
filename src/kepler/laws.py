@@ -58,11 +58,16 @@ ArrayPair = Tuple[np.ndarray, np.ndarray]
 
 
 def _nonzero(value: float, scale: float = 1.0) -> float:
-    """`value`, moved off zero (and off non-finite values) so it survives as a constant."""
+    """`value`, moved off zero (and off non-finite values) so it survives as a constant.
+
+    Only an exact zero is moved (SymPy drops a zero Float literal, and with it the constant). A
+    small value is often right: a power law's amplitude in kilometres and days is about 1e-8,
+    and moving it to a thousandth of the largest y, as this once did below 1e-9 of it, started
+    the fit eight orders of magnitude away (benchmark/HISTORY.md, Jupiter's moons)."""
     scale = abs(float(scale)) if np.isfinite(scale) and abs(scale) > 0 else 1.0
     if not np.isfinite(value):
         return scale
-    if abs(value) < 1e-9 * max(scale, 1.0):
+    if value == 0.0:
         return 1e-3 * scale
     return float(value)
 
