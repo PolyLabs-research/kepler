@@ -59,3 +59,54 @@ Two changes follow, made one at a time with the benchmark run after each:
 1. every least-squares call with ftol, xtol and gtol at 1e-15;
 2. residuals clipped only where they would overflow, and a fit that runs out of evaluations
    flagged as not converged.
+
+## Real data, run 2, 2026-11-28: certified part FAILED (one mark)
+
+Kepler 942018c: change 1 alone, every least-squares call at 1e-15. `results/realdata-run2.md`.
+Constants right to at least 6.42 digits (ENSO 6.8, MGH09 7.7) and standard errors to at least
+5.49 (Lanczos1 5.5): both marks pass. One silent failure is left, MGH10 from its first start,
+which the tolerance cannot touch: the clipped residuals.
+
+## Real data, run 3, 2026-11-28: certified part PASSED; a new problem in the law part
+
+Kepler e23bea1: change 2, residuals clipped by the problem's own scale, and a fit that runs
+out of evaluations flagged. `results/realdata-run3.md`. All three certified marks pass: worst
+constant 6.42 digits, worst standard error 5.49, no silent failure (MGH10 from its first start
+now right to 10.1 digits).
+
+But the power law dropped from first to fifth for Jupiter's irregular moons: its fit was now
+flagged for running out of evaluations. Two causes, found in turn:
+
+- Change 1 had put the tight tolerances into refine too, which differences its Jacobian
+  numerically and cannot meet them. Corrected in c57385e (run 4): tolerances of 1e-15 only
+  where the Jacobian is analytic. Run 4 was otherwise the same as run 3, and the power law was
+  still flagged.
+- Given 20,000 evaluations instead of 2,000, the fit converges, at an exponent of **1.5004, not
+  1.4953**. Runs 1 and 2 had reported an unconverged fit as the answer, a silent failure in the
+  law part that the convergence check exposed. The cause: Kepler's guess helper moved any
+  starting value below 1e-9 of the largest y to a thousandth of it, so the right guess for the
+  amplitude (6.4e-9, in kilometres and days) became 0.77, and the fit started eight orders of
+  magnitude away. Change 3 (a660574): only an exact zero is moved.
+
+So run 1's reading of the irregular moons (1.4953, the Sun's pull as expected) was wrong: it
+read an unconverged fit.
+
+## Real data, run 5, 2026-11-28: certified part PASSED
+
+Kepler a660574 (changes 1 to 3). `results/realdata-run5.md`. Certified: worst constant 6.42
+digits (Lanczos3), worst standard error 5.49 (Lanczos1), no silent failures; every problem
+from either start right to at least 6.4 digits except Lanczos1's standard errors from start 1
+(3.1; the mark is for start 2).
+
+Law part (a first look, no marks): the power law first for the planets (exponent 1.5002
+[1.4980, 1.5024]), for Jupiter's regular moons (1.5002 [1.4971, 1.5033]) and for its irregular
+moons (1.5004 [1.50040, 1.50050], which excludes 1.5: as allowed for beforehand, and the Sun's
+pull is the expected reason, not checked here). Capacitor: relaxation first, exponential
+second. Cooling: relaxation first. Puromycin: a logarithm first, Michaelis-Menten second and
+fifth; not as expected, and not yet looked into.
+
+Constants: unchanged from run 1.
+
+Not fixed, and worth knowing: refine's Jacobian is numerical, and a constant far below 1 makes
+it poor (SciPy's difference step is then larger than the constant). With a good guess this no
+longer matters here; a polish with Kepler's analytic Jacobian after refine would remove it.
