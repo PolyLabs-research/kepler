@@ -137,7 +137,8 @@ def render(result: dict) -> str:
     lines = [f"# Outlying runs: salt {result['salt']}, {result['replicates']} questions per cell", ""]
     if result.get("judged"):
         j = result["judged"]
-        lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml [robust].", "",
+        lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml "
+                  f"[{result.get('marks', 'robust')}].", "",
                   "| Check | Value | Mark | |", "| --- | --- | --- | --- |"]
         for name, c in j["checks"].items():
             mark = f"{c['mark'][0]} to {c['mark'][1]}" if c["op"] == "in" else f"{c['op']} {c['mark']}"
@@ -168,7 +169,8 @@ def main(argv=None) -> None:
     parser.add_argument("--salt", type=int, required=True)
     parser.add_argument("--replicates", type=int, default=1000)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--judge", action="store_true", help="judge against marks.toml [robust]")
+    parser.add_argument("--judge", action="store_true", help="judge against marks.toml")
+    parser.add_argument("--marks", default="robust", help="the block of marks.toml to judge against")
     args = parser.parse_args(argv)
     began = time.time()
     cells = []
@@ -183,7 +185,8 @@ def main(argv=None) -> None:
               "python": platform.python_version(), "seconds": time.time() - began}
     if args.judge:
         marks = tomllib.loads((HERE / "marks.toml").read_text())
-        result["judged"] = judge(result, marks["robust"])
+        result["judged"] = judge(result, marks[args.marks])
+        result["marks"] = args.marks
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.with_suffix(".json").write_text(json.dumps(result, indent=1))
     args.out.with_suffix(".md").write_text(render(result))

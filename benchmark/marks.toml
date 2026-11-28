@@ -69,3 +69,30 @@ gain_on_heavy_tails_mean = 0.8
 # The plain method, the claim the look made about it: with wild runs a true law fails its test
 # at the 1% level at least five times as often as it should, averaged over the wild cells.
 plain_wild_reject_1_min = 0.05
+
+[robust_dof]
+# benchmark/robust.py, registered run of the robust summaries with their error's degrees of
+# freedom set to the efficiency of Huber's scale times N - K (0.66 at c = 1.345;
+# kepler.runs.huber_scale_efficiency), the change made after [robust]'s registered run. Salt 15
+# (no run has used it), 2000 questions per cell. The look that led to these marks used salt 14
+# (results/robust-dof-look.md). Written 2026-11-28, before the registered run. The robust method
+# unless it says otherwise.
+#
+# A true law's held-out test at the 1% level: with normal scatter at most 2% in every cell (1%,
+# plus the Monte Carlo allowance for the largest of 15 cells of 2000, about 0.6%, and a little
+# for the nonlinear law); with any scatter at most 2.5% in every cell; averaged over the 45
+# cells between 0.8% and 1.4% (the look: 1.16%).
+robust_reject_1_normal_max = 0.02
+robust_reject_1_cell_max = 0.025
+robust_reject_1_mean_low = 0.008
+robust_reject_1_mean_high = 0.014
+# Each constant's 95% interval holds the true value at least 92.5% of the time in every cell.
+robust_coverage_cell_min = 0.925
+# The cost on clean runs is now the t quantile on fewer degrees of freedom: at most 6% wider than
+# plain in every cell (at 3 runs per setting t on 9 against t on 14 is 5% wider); with wild or t3
+# scatter at 5 runs or more, at most 0.8 of the plain width on average (the look: 0.68).
+cost_on_normal_max = 1.06
+gain_runs_min = 5
+gain_on_heavy_tails_mean = 0.8
+# The plain method with wild runs, as before: at least five times the nominal rate on average.
+plain_wild_reject_1_min = 0.05

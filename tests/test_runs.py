@@ -217,3 +217,16 @@ def test_heldout_runs_must_be_summarised_like_the_fit():
         heldout_test(robust, summarise(new_x, new_y, robust=True))  # its own scale, not the fit's
     with pytest.raises(ValueError, match="plain"):
         heldout_test(fit_runs("linear", summarise(x, y)), summarise(new_x, new_y, robust=True))
+
+
+def test_robust_runs_count_huber_scale_at_its_efficiency():
+    from kepler.runs import huber_scale_efficiency
+
+    assert huber_scale_efficiency() == pytest.approx(0.6576, abs=1e-3)
+    assert huber_scale_efficiency(50.0) == pytest.approx(1.0, abs=1e-6)  # no clipping: an SD
+    rng = np.random.default_rng(8)
+    x = np.repeat([1.0, 2.0, 3.0, 4.0, 5.0], 4)
+    y = 1.0 + x + rng.normal(0, 0.1, len(x))
+    plain, robust = summarise(x, y), summarise(x, y, robust=True)
+    assert plain.error_dof == 15 and robust.error_dof == pytest.approx(15 * huber_scale_efficiency())
+    assert fit_runs("linear", robust).error_dof == pytest.approx(robust.error_dof)

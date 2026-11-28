@@ -59,8 +59,9 @@ Huber's small-sample correction K^2,
     K = 1 + (K settings / N runs) (1 - m) / m,  m = mean psi'(r / s),
 
 which follows the deviations actually seen: about 1.05 s^2 for normal scatter (95% of the
-mean's efficiency) and less than the plain variance when there are outlying runs. The tests use
-the same F and t on N - K degrees of freedom. Runs at held-out settings are summarised with the
+mean's efficiency) and less than the plain variance when there are outlying runs. Huber's scale
+is itself less steady than a standard deviation (for normal scatter it is worth 0.66 of the
+degrees of freedom), so the tests use F and t on 0.66 (N - K) degrees of freedom. Runs at held-out settings are summarised with the
 fit's own scale (`summarise(..., robust=True, scale=fit.robust_scale)`), fixed before they were
 measured. With one run per setting there is nothing to be robust with, and the fit is the plain
 one.
@@ -140,6 +141,14 @@ class Runs:
     def dof(self) -> int:
         """Degrees of freedom of the pooled scatter: runs beyond the first at each setting."""
         return int(np.sum(self.counts - 1))
+
+    @property
+    def error_dof(self) -> float:
+        """The degrees of freedom of the error the tests use: N - K for plain runs; for robust
+        runs, N - K times the efficiency of Huber's scale (huber_scale_efficiency)."""
+        if self.method == "huber":
+            return float(self.dof) * huber_scale_efficiency()
+        return float(self.dof)
 
     @property
     def variance(self) -> Optional[float]:
@@ -224,6 +233,23 @@ def _huber_beta(c: float) -> float:
     """E[min(Z^2, c^2)] for a standard normal Z: what makes Huber's scale match s at the normal."""
     phi, tail = float(stats.norm.pdf(c)), float(stats.norm.sf(c))
     return (1.0 - 2.0 * tail) - 2.0 * c * phi + 2.0 * c * c * tail
+
+
+def huber_scale_efficiency(c: float = HUBER_C) -> float:
+    """The asymptotic efficiency of Huber's Proposal 2 scale relative to the standard deviation,
+    for normal scatter: 0.5 / [var(psi(Z)^2) / (2 E[Z^2; |Z| <= c])^2]. 0.66 at c = 1.345.
+
+    A variance built from that scale is as variable as a pooled variance on this share of its
+    degrees of freedom, so robust runs use it as their error's degrees of freedom: treating
+    Huber's scale as worth N - K made a true law fail its held-out test at the 1% level about
+    1.5% of the time with 3 to 5 runs per setting (benchmark/HISTORY.md)."""
+    phi, tail = float(stats.norm.pdf(c)), float(stats.norm.sf(c))
+    inside = 1.0 - 2.0 * tail
+    second = inside - 2.0 * c * phi                                # E[Z^2; |Z| <= c]
+    fourth = 3.0 * inside - 2.0 * phi * (c ** 3 + 3.0 * c)         # E[Z^4; |Z| <= c]
+    psi4 = fourth + 2.0 * tail * c ** 4                            # E[psi(Z)^4]
+    beta = _huber_beta(c)
+    return 0.5 / ((psi4 - beta * beta) / (2.0 * second) ** 2)
 
 
 def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional[float],
@@ -315,7 +341,7 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, p0: Optional[Sequence[float]] = 
     if variance is not None and variance > 0:
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
-        return dataclasses.replace(result, noise_variance=variance, error_dof=float(runs.dof),
+        return dataclasses.replace(result, noise_variance=variance, error_dof=runs.error_dof,
                                    noise_unit="run",
                                    robust_scale=runs.scale if runs.method == "huber" else None)
     # No run-to-run scatter to go on: either one run per setting, or repeated runs that all
@@ -431,7 +457,7 @@ class LackOfFit:
 
     statistic: float
     df1: int
-    df2: int
+    df2: float
     p: float
 
 
@@ -449,5 +475,5 @@ def lack_of_fit(fit_result: Fit, runs: Runs) -> Optional[LackOfFit]:
         return None
     ss = float(np.sum(runs.counts * (runs.centre - law) ** 2))
     statistic = ss / df1 / variance
-    return LackOfFit(statistic=statistic, df1=df1, df2=runs.dof,
-                     p=float(stats.f.sf(statistic, df1, runs.dof)))
+    return LackOfFit(statistic=statistic, df1=df1, df2=runs.error_dof,
+                     p=float(stats.f.sf(statistic, df1, runs.error_dof)))
