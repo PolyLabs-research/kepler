@@ -192,3 +192,26 @@ def test_inflate_never_narrows_the_stated_errors():
     inflated = fit("power", L, noisy, sigma=0.03 * noisy, absolute_sigma=True, inflate=True)
     assert inflated.error_scale > 1.0
     assert inflated.error("b") == pytest.approx(absolute.error("b") * np.sqrt(inflated.error_scale))
+
+
+def test_a_law_whose_residuals_start_large_still_converges():
+    """NIST's MGH10 model from its first start, on data made from its certified constants: the
+    residuals at the start are about 1e7, which an absolute clip at 1e6 flattened into a fit that
+    stopped where it began and called itself a success."""
+    from kepler import Law
+
+    x = np.arange(50.0, 130.0, 5.0)
+    truth = (5.6096364710e-03, 6.1813463463e03, 3.4522363462e02)
+    y = truth[0] * np.exp(truth[1] / (x + truth[2]))
+    law = Law("mgh10", "b1*exp(b2/(x+b3))", ("b1", "b2", "b3"), "", lambda x=None, y=None: [2, 4e5, 2.5e4])
+    result = fit(law, x, y, p0=[2.0, 4.0e5, 2.5e4])
+    assert result.success and not result.ill_conditioned
+    assert result.params == pytest.approx(truth, rel=1e-6)
+
+
+def test_a_fit_that_runs_out_of_evaluations_says_so():
+    x = np.linspace(1.0, 10.0, 12)
+    y = 2.0 * x ** 1.5
+    for kwargs in ({"p0": [1.0, 1.0]}, {}):
+        result = fit("power", x, y + 0.01 * np.sin(x), max_nfev=1, **kwargs)
+        assert result.ill_conditioned and "evaluation limit" in result.message

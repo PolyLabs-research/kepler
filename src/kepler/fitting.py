@@ -66,10 +66,13 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
+    NOT_CONVERGED,
     TOLERANCES,
     RefineResult,
     _check_space,
     _point_weights,
+    bounded,
+    clip_limit,
     compile_numpy,
     parametrize,
     r_squared,
@@ -495,9 +498,11 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
                 f = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan)
         return f
 
+    with np.errstate(all="ignore"):
+        limit = clip_limit((model(np.asarray(start, dtype=np.float64)) - target) * weights)
+
     def residuals(p):
-        r = (model(p) - target) * weights
-        return np.where(np.isfinite(r), np.clip(r, -1e6, 1e6), 1e6)
+        return bounded((model(p) - target) * weights, limit)
 
     def jacobian(p):
         jac = grad(cols, p)
@@ -512,6 +517,8 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
                             x_scale="jac", max_nfev=max_nfev, **TOLERANCES)
     except Exception as exc:  # scipy raises on a non-finite start
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
+    if sol.status == 0:  # the evaluation limit, not a converged fit
+        return [float(v) for v in sol.x], True, f"{sol.message} ({NOT_CONVERGED})"
     return [float(v) for v in sol.x], False, str(sol.message)
 
 
