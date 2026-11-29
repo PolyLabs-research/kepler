@@ -61,14 +61,16 @@ fit settings' runs and the new settings' runs together, so that the new settings
 from a function fitted over counts as large as theirs and not extended to them: with few runs
 the slope is too uncertain to extend (a first version did, and a true law still failed four
 times too often). The predictions stay as they were fixed; only the measurements' own error
-uses the measurements' scatter. The p comes from simulating that whole procedure.
+uses the measurements' scatter. The p comes from simulating that whole procedure: in each
+simulated world runs are drawn at every setting, the law is fitted to them again (one step from
+the fitted constants) and the dispersion estimated again, and each world's dispersion is itself
+drawn from what the runs leave open about it (_bootstrap_p says why each of these matters).
 
 What this does not handle. Lack of fit uses the normal approximation (Pearson's chi-square),
-which is approximate where few events are expected. The dispersion is one number for every
-setting, so the variance is taken to grow in proportion to the mean (clumped events, batches of
-mixed quality). Where it grows faster, as when each run has a rate of its own drawn about the
-law (a negative binomial of fixed shape: variance mu + mu^2 / k), phi from settings with low
-rates is too small for settings with high ones; benchmark/tallies.py measures that too.
+which is approximate where few events are expected. For successes the dispersion is one number
+for every setting. For counts it is a line in the expected count, which covers a variance in
+proportion to the mean and one with a term in its square; a variance that follows the mean in
+some other way, or follows x and not the mean, is not modelled.
 """
 from __future__ import annotations
 
@@ -290,6 +292,7 @@ def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
         with np.errstate(all="ignore"):
             neg2 = float(np.sum(2.0 * (M - tallies.total * np.log(M)) / D))
         design["influence"] = influence.tolist()
+        design["expected"] = M.tolist()
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(covariance))
     n_obs = result.n_obs
     bic, aicc = information(neg2, n_obs, result.n_fitted)
@@ -440,46 +443,76 @@ def _pearson_of(draws: np.ndarray, each: float):
     return np.where(ok, x2 / max(runs - 1, 1), 0.0), mean, np.where(ok, runs - 1, 0).astype(np.float64)
 
 
+def _simulated_runs(rng, simulations, runs, each, rates, dispersions):
+    """Runs drawn at each setting (columns) in each simulated world (rows), summarised:
+    (dispersion estimates, mean counts per run, degrees of freedom, totals over exposure).
+    `rates` and `dispersions` are per world and setting."""
+    columns = len(runs)
+    d, m, nu, props = (np.zeros((simulations, columns)) for _ in range(4))
+    for i in range(columns):
+        draws = _draw_runs("counts", rates[:, i], dispersions[:, i], int(runs[i]), each[i], rng,
+                           under=True)
+        d[:, i], m[:, i], nu[:, i] = _pearson_of(draws, each[i])
+        props[:, i] = draws.sum(axis=1) / (runs[i] * each[i])
+    return d, m, nu, props
+
+
+PIVOT_LIMIT = 20.0  # a simulated world's dispersion is within this factor of the estimate
+
+
 def _bootstrap_p(new: Tallies, centre, parts, mu, d2, design, phi_c, psi_c, simulations) -> float:
     """The chance of a d^2 at least this large if the law is right, for counts whose dispersion
-    may grow, by simulating the whole procedure. The world simulated has the dispersion
-    estimated from all the runs. In it: the law's true rates differ from the predictions as the
-    predictions' covariance under that dispersion says; runs are drawn at the fit settings and
-    at the new ones; the dispersion is estimated again, from the fit runs alone (which gives the
-    covariance the predictions would have been given) and from all of them (the new settings'
-    own variances); and d^2 is computed again as it was from the data."""
+    may grow, by simulating the whole procedure.
+
+    The worlds. In each the law is true with the fitted constants. The dispersion estimated
+    from all the runs, D^, is not the true one, and with few runs it is both uncertain and low
+    (a setting's Pearson estimate divides by its own mean count, which is high when its runs
+    scatter high). So each simulated world has a dispersion of its own, drawn from what the
+    runs leave open: runs are drawn in a world with D^, the function is estimated from them as
+    it was from the data, D', and the world's dispersion is D^ turned about that estimate,
+    D^ (D^ / D') at every setting (if estimates come out low by a fifth, the truth behind an
+    estimate is higher by a fifth).
+
+    In each world runs are drawn at the fit settings and at the new ones, and analysed as the
+    data were: the law is fitted again to the fit settings' totals (one step from the fitted
+    constants, which is what `parts` gives: the predictions move by the totals' departures
+    from their expected values), the dispersion is estimated from the fit runs alone (the
+    predictions' covariance) and from all of them (the new settings' own variances), and d^2
+    is computed. Fitting the law again matters: counts that scatter far more than a Poisson's
+    are skewed, and runs that happen to lie low give both low predictions and a low
+    dispersion, which a prediction error drawn on its own would miss."""
     seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
     rng = np.random.default_rng(seed)
-    runs_f, each_f, prop_f, means_f, _, _ = _design_arrays(design)
-    truth_f = np.maximum(phi_c + psi_c * means_f, FLOOR)
+    runs_f, each_f, prop_f, _, _, _ = _design_arrays(design)
+    k, columns = len(runs_f), new.settings
+    size_f = runs_f * each_f
+    expected = np.asarray(design.get("expected", prop_f * size_f), dtype=np.float64)
     each_n = new.size / new.runs
-    predicted = mu * each_n
-    truth_n = np.maximum(phi_c + psi_c * predicted, FLOOR)
-    cov_true = (parts * truth_f[:, None]).T @ parts
-    vals, vecs = np.linalg.eigh((cov_true + cov_true.T) / 2.0)
-    root = vecs * np.sqrt(np.clip(vals, 0.0, None))
-    rates = np.exp(centre + rng.standard_normal((simulations, len(centre))) @ root.T)
-    d_f, m_f, nu_f = (np.zeros((simulations, len(runs_f))) for _ in range(3))
-    for i in range(len(runs_f)):
-        draws = _draw_runs("counts", np.full(simulations, prop_f[i]), np.full(simulations, truth_f[i]),
-                           int(runs_f[i]), each_f[i], rng)
-        d_f[:, i], m_f[:, i], nu_f[:, i] = _pearson_of(draws, each_f[i])
-    columns = new.settings
-    props = np.zeros((simulations, columns))
-    d_n, m_n, nu_n = (np.zeros((simulations, columns)) for _ in range(3))
-    for j in range(columns):
-        draws = _draw_runs("counts", rates[:, j], np.full(simulations, truth_n[j]), int(new.runs[j]),
-                           each_n[j], rng)
-        props[:, j] = draws.sum(axis=1) / new.size[j]
-        d_n[:, j], m_n[:, j], nu_n[:, j] = _pearson_of(draws, each_n[j])
-    phi_f, psi_f = _dispersion_fit(d_f, m_f, nu_f)
-    phi_a, psi_a = _dispersion_fit(np.hstack([d_f, d_n]), np.hstack([m_f, m_n]), np.hstack([nu_f, nu_n]))
-    again_f = np.maximum(phi_f[:, None] + psi_f[:, None] * m_f, FLOOR)  # at the simulated means
+    runs_all = np.concatenate([runs_f, new.runs])
+    each_all = np.concatenate([each_f, each_n])
+    rates = np.concatenate([expected / size_f, mu])           # the law, at every setting
+    means_all = rates * each_all                               # a run's expected count
+    rates_all = np.broadcast_to(rates, (simulations, k + columns))
+    estimate = np.maximum(phi_c + psi_c * means_all, FLOOR)
+    # what the estimate comes out as in a world that has it, and the worlds that leaves open
+    d, m, nu, _ = _simulated_runs(rng, simulations, runs_all, each_all, rates_all,
+                                  np.broadcast_to(estimate, (simulations, k + columns)))
+    phi_1, psi_1 = _dispersion_fit(d, m, nu)
+    seen = np.maximum(phi_1[:, None] + psi_1[:, None] * means_all, FLOOR)
+    world = estimate * np.clip(estimate / seen, 1.0 / PIVOT_LIMIT, PIVOT_LIMIT)
+    # each world: runs, and the analysis again
+    d, m, nu, props = _simulated_runs(rng, simulations, runs_all, each_all, rates_all, world)
+    departures = (props[:, :k] * size_f - expected) / np.sqrt(np.maximum(expected, 1e-300))
+    with np.errstate(all="ignore"):
+        mu_s = np.exp(centre + departures @ parts)             # each world's predictions
+    phi_f, psi_f = _dispersion_fit(d[:, :k], m[:, :k], nu[:, :k])
+    phi_a, psi_a = _dispersion_fit(d, m, nu)
+    again_f = np.maximum(phi_f[:, None] + psi_f[:, None] * m[:, :k], FLOOR)  # at the simulated means
     cov_link = np.einsum("sk,kj,kl->sjl", again_f, parts, parts)
-    total = cov_link * np.outer(mu, mu)[None, :, :]
-    own = np.maximum(phi_a[:, None] + psi_a[:, None] * predicted[None, :], FLOOR) * (mu / new.size)[None, :]
+    total = cov_link * mu_s[:, :, None] * mu_s[:, None, :]
+    own = np.maximum(phi_a[:, None] + psi_a[:, None] * mu_s * each_n, FLOOR) * mu_s / new.size
     total[:, np.arange(columns), np.arange(columns)] += own
-    r = props - mu
+    r = props[:, k:] - mu_s
     with np.errstate(all="ignore"):
         try:
             solved = np.linalg.solve(total, r[:, :, None])[:, :, 0]
@@ -551,9 +584,11 @@ def _dispersion_draws(kind: str, design: Optional[dict], phi: float, dof: float,
     return np.maximum(at_new[None, :] / ratio_new, 1.0), np.mean(1.0 / ratio_fit, axis=1)
 
 
-def _draw_runs(kind, mean, phis, runs, each, rng):
+def _draw_runs(kind, mean, phis, runs, each, rng, under=False):
     """Each run's tally at one setting, for each simulation (rows), about `mean` with
-    dispersion `phis` (beta-binomial or negative binomial above 1)."""
+    dispersion `phis` (beta-binomial or negative binomial above 1). Below 1 the draws are plain
+    binomial or Poisson ones unless `under` is set: counts are then binomial with n = lambda /
+    (1 - phi) chances of lambda / n each, whose mean is lambda and variance phi lambda."""
     s = len(mean)
     if kind == "successes":
         t = max(int(round(each)), 1)
@@ -572,6 +607,10 @@ def _draw_runs(kind, mean, phis, runs, each, rng):
     if np.any(extra):
         size = np.clip(lam[extra] / (phis[extra, None] - 1.0), 1e-9, None)
         out[extra] = rng.negative_binomial(size, size / (size + lam[extra])).astype(float)
+    less = (phis < 1.0) if under else np.zeros(s, dtype=bool)
+    if np.any(less):
+        chances = np.maximum(np.rint(lam[less] / (1.0 - phis[less, None])), np.maximum(np.ceil(lam[less]), 1.0))
+        out[less] = rng.binomial(chances.astype(np.int64), np.clip(lam[less] / chances, 0.0, 1.0)).astype(float)
     return out
 
 
