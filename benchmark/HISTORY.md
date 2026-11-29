@@ -344,3 +344,162 @@ with a rate of its own drawn about the law) make a true law fail 7.3% to 11.5% o
 1% level as tallies (35% to 41% as values). A variance that follows the mean, rather than one
 dispersion for every setting, is the next step for it, and the same step serves values whose
 scatter changes with x.
+
+## Counts whose dispersion grows with the count: two looks and a registered run, 2026-11-29: PASSED
+
+The limit the registered run above measured. `kepler.tallies` now lets the dispersion follow the
+count, D(m) = phi + psi m for a run's expected count m (psi = 0 is the one dispersion of before,
+psi > 0 a variance with a term in the square of the mean), fitted to each setting's own
+dispersion estimate. The law's constants stay the plain Poisson fit's; their covariance is a
+sandwich with each setting's D; at a held-out test the function is fitted again to the fit
+settings' runs and the new settings' runs together, and the test's p comes from simulating the
+whole procedure. `tallies.py` scores it ("tallies") beside the one dispersion of the registered
+run ("constant", `fit_tally(..., growing=False)`), with a wrong law (a straight line for the
+counts) beside the true one.
+
+**First look** (salt 35, 1000 questions per cell, Kepler 88f83a0, `results/growing-look.md`). A
+true law failing its held-out test at the 1% level, constant / growing, at 3, 5 and 10 runs:
+
+| Counts | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| Poisson | 0.5% / 1.8% | 0.6% / 1.5% | 0.4% / 1.4% |
+| constant extra variation | 1.3% / 1.1% | 1.3% / 0.7% | 1.0% / 0.9% |
+| variance growing with the square of the mean | 7.3% / 2.7% | 8.4% / 2.6% | 10.1% / 1.4% |
+
+Better where it was meant to be, but not at the level, and it costs Poisson counts what the
+registered method gave them (1.4% to 1.8% where they had 0.4% to 0.6%). Intervals hold the truth
+91% to 95% of the time (92% to 96% before). Successes are untouched (they keep one dispersion).
+No marks were written after this look.
+
+Looked at after it, on scratch streams (811, 812; 3000 questions per cell): three things in the
+simulation that gives the test its p did not follow the procedure it stands for.
+
+- A simulated world whose estimated dispersion was below 1 drew plain Poisson runs, while its
+  predictions scattered by the estimate. Poisson counts give an estimate below 1 half the time.
+  Now such a world's counts are binomial with the estimate's variance. Poisson counts, 3 runs:
+  1.7% -> 1.2%.
+- The false rejections came from samples whose dispersion at the furthest settings was estimated
+  low (lowest fifth of the estimates: 6.2% rejected; highest fifth: 0.5%), and the estimate is
+  low on average too (median 14.4 where the truth is 17.9: a setting's Pearson estimate divides
+  by its own mean, which is high when its runs scatter high). Now each simulated world's
+  dispersion is drawn from what the runs leave open: the estimate turned about what it comes
+  out as in a world that has it. Growing counts, 3 runs: 2.3% -> 1.8%.
+- 85% of the false rejections had the furthest setting above its prediction. Counts this
+  scattered are skewed: fit runs that happen to lie low give both a low prediction and a low
+  dispersion, and the simulation drew the prediction's error on its own. Now the law is fitted
+  again in each simulated world, one step from the fitted constants. Growing counts, 3 runs:
+  1.8% -> 1.6%; 5 runs: 2.0% -> 1.5%.
+
+With the true dispersion given to the simulation in place of the estimate, the same stream gives
+1.3%: about half of what is left is not knowing the dispersion, and the rest the simulation's
+one-step fit.
+
+**Second look** (salt 36, 1000 questions per cell, Kepler 4f4a92b, `results/growing-look2.md`),
+constant / growing:
+
+| Counts | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| Poisson | 0.8% / 1.0% | 0.5% / 1.1% | 0.2% / 0.3% |
+| constant extra variation | 1.1% / 1.7% | 1.1% / 1.4% | 0.9% / 1.5% |
+| variance growing with the square of the mean | 7.6% / 2.1% | 8.6% / 2.2% | 9.7% / 1.7% |
+
+Over all 18 cells the true law fails 1.16% of the time at the 1% level. Growing counts are a
+quarter of what they were and still twice the level; counts with one dispersion pay about half
+a point for the second number that is estimated. At the 5% level 7.3% at worst; intervals hold
+the truth 92% to 95% of the time. The wrong law (a straight line, off by a tenth at the furthest
+setting) is rejected about as rarely by both ways for Poisson counts (1% to 16%); for growing
+counts the constant way's 8% to 12% was its false rejections, not power. The marks for a
+registered run were written after this look (`marks.toml` [tallies_growing]).
+
+**Registered run: PASSED** (salt 37, 2000 questions per cell, Kepler 5f2cfd5 with a clean tree,
+`results/growing-registered.md`), against `marks.toml` [tallies_growing]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| reject_1_cell_max | 0.0190 | <= 0.03 | pass |
+| reject_1_mean | 0.0106 | 0.008 to 0.016 | pass |
+| growing_reject_1_mean | 0.0147 | <= 0.025 | pass |
+| growing_constant_over_tallies | 5.8068 | >= 3.0 | pass |
+| one_dispersion_reject_1_mean | 0.0113 | <= 0.016 | pass |
+| reject_5_cell_max | 0.0770 | <= 0.09 | pass |
+| coverage_min | 0.9340 | >= 0.905 | pass |
+
+A true law's held-out test at the 1% level, constant / growing, at 3, 5 and 10 runs: Poisson
+counts 0.9%, 0.3%, 0.7% / 1.7%, 0.8%, 1.3%; counts with one dispersion 0.9%, 1.1%, 0.9% / 0.9%,
+1.3%, 0.7%; counts whose variance grows with the square of the mean 7.0%, 7.5%, 11.0% / 1.9%,
+1.1%, 1.3%. Each constant's 95% interval holds the truth at least 93.4% of the time in every
+cell. Growing counts came out nearer the level than in the second look, which was of the same
+method (1.5% on average against 2.0%); the two together put them at 1.6%, which is what to
+expect.
+
+What it costs: Poisson counts, which the one dispersion tested a little below the level (0.6%
+on average), are tested a little above it (1.3%). What it does not buy: power in this design.
+The wrong law, a straight line, is rejected 1% to 18% of the time for Poisson counts by either
+way, and for growing counts less often than the true law is (0.2% to 1.1%): a line that
+overshoots by a tenth sits better with counts that are skewed upward than the truth does. Three
+runs of counts that scatter like these cannot tell the two laws apart.
+
+## Scatter that changes with x (kepler.runs, varying=True): a look and a registered run, 2026-11-29: PASSED
+
+The other limit: `kepler.runs` pooled one variance over every setting on the fit scale.
+`scatter.py` draws data from a known law whose runs do not scatter alike at every setting, in
+five situations at 3, 5 and 10 runs per setting (a control with the same scatter everywhere;
+constant absolute noise on a rising and on a falling signal, fitted in log space; shot noise;
+a constant percentage fitted on the linear scale), and scores the pooled way beside
+`fit_runs(..., varying=True)`: a run's variance a power of its setting's mean, fitted to the
+settings' own variance estimates, the law's constants unchanged, their covariance a sandwich,
+the held-out test's p from simulating the whole procedure.
+
+The method was tried first as a prototype outside the package on scratch streams (901 to 903),
+in two forms: the constants from the count-weighted fit, or from a fit weighted by the fitted
+variances. Both tested a true law at the level; the count-weighted one's intervals held the
+truth more often (92% to 97% against 90% to 95%) and the other rejected a wrong law a little
+more often (24% against 15% in the one situation where either had less than full power). The
+count-weighted one went in.
+
+**First look** (salt 41, 1000 questions per cell, Kepler 30d9501, `results/scatter-look.md`). A
+true law failing its held-out test at the 1% level, pooled / varying:
+
+| Scatter on the fit scale | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| the same everywhere (the control) | 1.4% / 1.3% | 1.1% / 1.2% | 0.7% / 0.7% |
+| absolute noise, signal rising: shrinks toward the new settings | 0.0% / 0.9% | 0.0% / 0.6% | 0.0% / 1.6% |
+| absolute noise, signal falling: grows toward them | 66.6% / 1.1% | 73.6% / 0.9% | 75.8% / 0.7% |
+| shot noise: shrinks | 0.1% / 1.1% | 0.0% / 0.8% | 0.0% / 1.4% |
+| a constant percentage on the linear scale: grows | 44.2% / 1.3% | 47.6% / 1.2% | 52.1% / 0.9% |
+
+Varying over the 15 cells: 1.05% on average and 1.6% at worst at the 1% level, 4.9% and 6.3% at
+the 5% level; each constant's 95% interval holds the truth 93.8% to 97.7% of the time (pooled:
+down to 84.0%). In the control it costs nothing: the same false rejections and the same power
+against the wrong law (1.7%, 1.3%, 2.3% against 1.5%, 1.2%, 3.3%). Where the pooled way never
+let a true law fail, both ways reject the wrong law every time. The marks for a registered run
+were written after this look (`marks.toml` [scatter]).
+
+**Registered run: PASSED** (salt 42, 2000 questions per cell, Kepler 5545264 with a clean tree,
+`results/scatter-registered.md`), against `marks.toml` [scatter]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| varying_reject_1_cell_max | 0.0176 | <= 0.02 | pass |
+| varying_reject_1_mean | 0.0116 | 0.007 to 0.013 | pass |
+| varying_reject_5_cell_max | 0.0673 | <= 0.075 | pass |
+| varying_coverage_min | 0.9315 | >= 0.925 | pass |
+| pooled_growing_reject_1_min | 0.6148 | >= 0.25 | pass |
+| pooled_shrinking_reject_1_max | 0.0005 | <= 0.003 | pass |
+
+A true law's held-out test at the 1% level, pooled / varying, at 3, 5 and 10 runs: the control
+1.1% / 1.1% at each; absolute noise on a rising signal 0.1%, 0.0%, 0.1% / 1.2%, 1.3%, 1.1%; on a
+falling signal 70%, 74%, 78% / 1.3%, 1.1%, 0.6%; shot noise 0.2%, 0.1%, 0.0% / 1.3%, 0.9%, 1.8%; a
+constant percentage on the linear scale 43%, 51%, 52% / 1.3%, 1.1%, 1.3%. Each constant's 95%
+interval holds the truth 93.1% to 96.0% of the time with varying, 84.5% to 94.4% pooled. In the
+control the wrong law is rejected as often either way (1.1%, 1.7%, 3.1% against 1.1%, 1.8%,
+3.4%).
+
+Not in the marks, and measured: where the pooled way rejected a wrong law 47% to 73% of the time
+(a constant percentage on the linear scale) varying rejects it 3% to 15% of the time. The pooled
+figure is not power: it rejected the true law there 43% to 52% of the time. The honest test has
+little power in that situation at these numbers of runs.
+
+The run was made from a second checkout of the marks' commit, so that work could go on in the
+first; the count run above was made the same way.
+

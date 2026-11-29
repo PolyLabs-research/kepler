@@ -66,10 +66,45 @@ fit's own scale (`summarise(..., robust=True, scale=fit.robust_scale)`), fixed b
 measured. With one run per setting there is nothing to be robust with, and the fit is the plain
 one.
 
-What this does not handle. Scatter that changes with x on the fit scale (`Runs.homogeneity`
-tests for it), and settings that vary beyond their runs, such as a day-to-day effect shared by
-every run at one setting: pure error cannot see it, and a true law then fails lack of fit and
-its held-out test.
+Scatter that follows the mean. One standard deviation at every setting is a statement about the
+experiment, and often a wrong one: constant absolute noise on a signal fitted in log space
+scatters more, on that scale, wherever the signal is small; shot noise scatters as the square
+root of the signal; a constant percentage scatters more on the linear scale wherever the signal
+is large. Pooling then gives the quiet settings error bars that are too long and the noisy ones
+error bars that are too short, and a true law fails its held-out test at whichever end the new
+settings lie (benchmark/scatter.py: 44% to 76% of the time at the 1% level where they lie at the
+noisy end, next to never where they lie at the quiet one). `Runs.scatter_trend` tests for it
+(and `Runs.homogeneity` for settings that differ in any way, which sees a trend less often);
+`fit_runs(..., varying=True)` allows for it:
+
+    log v_i = a + b (z_i - zbar),    z_i = the log of setting i's mean on y's scale
+
+a run's variance v on the fit scale a power b of the setting's mean (b = 0 is one variance
+everywhere; in log space b = -2 is constant absolute noise and b = -1 shot noise; in linear
+space b = 2 is a constant percentage). a and b are fitted to the settings' own variance
+estimates by their likelihood, and like the pooled variance they depend on no law. In linear
+space with means on both sides of zero a power of the mean says nothing, and b stays 0.
+
+The law's constants are the count-weighted fit's, the same as without `varying`: weights taken
+from variances estimated on a few runs each would make the constants chase the settings whose
+runs happened to agree. Their covariance is the sandwich sum_i (v_i / n_i) a_i a_i^T, with a_i
+how far the constants move for an error in setting i's mean, and the law's BIC uses each
+setting's own variance. Intervals use Student's t on the degrees of freedom the function gives
+the constant that has fewest (Satterthwaite).
+
+Its held-out test fits the function again to the fit settings' runs and the new settings' runs
+together, so that the new settings' variances come from a function fitted over means like
+theirs, not extended to them; the predictions stay as they were fixed. d^2 is as above with
+each setting's own variance, and its p comes from simulating the whole procedure in worlds
+where the law is true and the variance is the fitted function: each setting's mean and variance
+estimate drawn, the function fitted again, d^2 computed again. (For one variance everywhere
+that simulation gives the F distribution above.) Lack of fit is done the same way.
+
+What this does not handle. Scatter that changes with x in some way other than as a power of the
+setting's mean (`varying` follows the mean, not x); robust summaries together with `varying`;
+and settings that vary beyond their runs, such as a day-to-day effect shared by every run at
+one setting: pure error cannot see it, and a true law then fails lack of fit and its held-out
+test.
 """
 from __future__ import annotations
 
@@ -81,7 +116,7 @@ from typing import List, Optional, Sequence, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import Fit, Skeleton, fit, predict_covariance
+from kepler.fitting import Fit, Skeleton, _on_link, fit, information, predict_covariance
 
 SPACES = ("linear", "log")
 
@@ -194,6 +229,33 @@ class Runs:
         return Homogeneity(statistic=statistic, dof=k - 1, p=float(stats.chi2.sf(statistic, k - 1)),
                            ratio=math.sqrt(largest / smallest))
 
+    def scatter_trend(self, simulations: int = 4000) -> Optional["ScatterTrend"]:
+        """Does the runs' scatter follow the setting's mean? The power b of log v = a + b z
+        fitted to the settings' variance estimates (module docstring, "Scatter that follows
+        the mean"), and the chance of a power this far from 0 if every setting scatters alike,
+        by simulating variance estimates under one variance. A directed test: it sees a trend
+        more often than Bartlett's test, which asks only whether the settings differ (77%
+        against 56% of the time at the 5% level, for constant absolute noise on a signal that
+        falls by a factor of three over seven settings with five runs each, fitted in log
+        space). None for robust summaries, with fewer than three settings that have repeated
+        runs, when the means are on both sides of zero in linear space, or when no runs differ."""
+        if self.method != "mean":
+            return None
+        z = _covariate(self.space, self.centre)
+        nu = (self.counts - 1).astype(np.float64)
+        if z is None or int(np.sum(nu > 0)) < 3 or not np.sum(self.within) > 0:
+            return None
+        s2 = np.where(nu > 0, self.within / np.maximum(nu, 1.0), 0.0)
+        a, b, zbar = _variance_fit(s2, z, nu)
+        szz = float(np.sum(nu * (z - zbar) ** 2))
+        if szz <= 1e-12 * float(np.sum(nu)):
+            return None
+        rng = _seed(self.centre, self.within)
+        chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(z))) / np.maximum(nu, 1.0), 0.0)
+        _, b_s, _ = _variance_fit(chi, z, nu)
+        p = float((1 + np.sum(np.abs(b_s) >= abs(float(b)) * (1 - 1e-12))) / (simulations + 1))
+        return ScatterTrend(power=float(b), stderr=math.sqrt(2.0 / szz), p=p)
+
     def subset(self, keep: Union[Sequence[bool], np.ndarray]) -> "Runs":
         """Some of the settings. Robust runs keep the scale and v of the whole set."""
         rows = np.asarray(keep, dtype=bool)
@@ -224,6 +286,17 @@ class Homogeneity:
     dof: int
     p: float
     ratio: float
+
+
+@dataclass(frozen=True)
+class ScatterTrend:
+    """How a run's variance follows its setting's mean: the fitted `power` (0: the settings
+    scatter alike), its large-sample standard error, and `p`, the chance of a power this far
+    from 0 if they do scatter alike."""
+
+    power: float
+    stderr: float
+    p: float
 
 
 HUBER_C = 1.345  # 95% of the mean's efficiency when the scatter is normal
@@ -330,20 +403,28 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, 
                 within=np.maximum(within, 0.0))
 
 
-def fit_runs(skeleton: Skeleton, runs: Runs, *, p0: Optional[Sequence[float]] = None,
-             max_nfev: int = 2000) -> Fit:
+def fit_runs(skeleton: Skeleton, runs: Runs, *, varying: bool = False,
+             p0: Optional[Sequence[float]] = None, max_nfev: int = 2000) -> Fit:
     """A law fitted to the settings' means, weighted by their counts, with the pooled scatter
     as its error (see the module docstring). The Fit carries `noise_variance` (s^2, one run's
     variance on the fit scale) and `error_dof` (the degrees of freedom behind it), which
     predict() and heldout_test() use. Without repeated runs that differ, the fit is unweighted
-    and both come from the scatter about the law."""
+    and both come from the scatter about the law.
+
+    varying=True lets the scatter follow the setting's mean ("Scatter that follows the mean" in
+    the module docstring): the constants are the same, their errors and the law's BIC come from
+    each setting's own variance, and the Fit carries `dispersion_design`, which heldout_test()
+    and lack_of_fit() need."""
     variance = runs.variance
+    if varying and runs.method == "huber":
+        raise ValueError("varying scatter is for plain means: summarise without robust=True")
     if variance is not None and variance > 0:
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
-        return dataclasses.replace(result, noise_variance=variance, error_dof=runs.error_dof,
-                                   noise_unit="run",
-                                   robust_scale=runs.scale if runs.method == "huber" else None)
+        result = dataclasses.replace(result, noise_variance=variance, error_dof=runs.error_dof,
+                                     noise_unit="run",
+                                     robust_scale=runs.scale if runs.method == "huber" else None)
+        return _with_varying_scatter(result, runs) if varying and result.success else result
     # No run-to-run scatter to go on: either one run per setting, or repeated runs that all
     # agree (a deterministic experiment). Each setting's mean is one observation, and the
     # scatter about the law stands for its error. With repeats that agree, that scatter belongs
@@ -354,6 +435,216 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, p0: Optional[Sequence[float]] = 
     unit = "run" if np.all(runs.counts == 1) else "setting"
     return dataclasses.replace(result, noise_variance=noise, error_dof=float(max(dof, 0)),
                                noise_unit=unit)
+
+
+# =============================================================================
+# Scatter that follows the mean
+# =============================================================================
+
+SLOPE_LIMIT = 6.0  # the power b is kept within this of zero
+
+
+def _covariate(space: str, centre: np.ndarray) -> Optional[np.ndarray]:
+    """What a setting's variance may follow: the log of its mean on y's scale (the centre itself
+    in log space, log |centre| in linear space). None in linear space when the means do not all
+    have one sign: a variance that is a power of the mean says nothing across zero."""
+    centre = np.asarray(centre, dtype=np.float64)
+    if space == "log":
+        return centre.copy()
+    if not (np.all(centre > 0) or np.all(centre < 0)):
+        return None
+    return np.log(np.abs(centre))
+
+
+def _variance_fit(s2, z, nu, iterations: int = 25):
+    """(a, b, zbar) of log v = a + b (z - zbar), fitted to each setting's variance estimate s2 on
+    nu degrees of freedom at its covariate z by the likelihood of a variance (s2 is v chi2_nu /
+    nu): Fisher scoring, whose information does not depend on the estimates. Leading axes of
+    s2 are separate problems (the data, or one simulation each). zbar is the nu-weighted mean
+    of z, so that a is the log of the pooled variance when b = 0. b stays at 0 with fewer than
+    three settings that have repeated runs, or none that differ in z."""
+    s2 = np.asarray(s2, dtype=np.float64)
+    z = np.asarray(z, dtype=np.float64)
+    nu = np.asarray(nu, dtype=np.float64)
+    total = float(np.sum(nu))
+    zbar = float(np.sum(nu * z) / total)
+    zc = z - zbar
+    szz = float(np.sum(nu * zc * zc))
+    pooled = np.sum(nu * s2, axis=-1) / total
+    a = np.log(np.maximum(pooled, 1e-300))
+    b = np.zeros_like(a)
+    if int(np.sum(nu > 0)) < 3 or szz <= 1e-12 * total:
+        return a, b, zbar
+    for _ in range(iterations):
+        with np.errstate(all="ignore"):
+            u = s2 / np.exp(a[..., None] + b[..., None] * zc) - 1.0
+        u = np.where(np.isfinite(u), u, 0.0)
+        a = a + np.clip(np.sum(nu * u, axis=-1) / total, -1.0, 1.0)
+        b = np.clip(b + np.clip(np.sum(nu * zc * u, axis=-1) / szz, -1.0, 1.0), -SLOPE_LIMIT, SLOPE_LIMIT)
+    return a, b, zbar
+
+
+def _function_dof(z, nu, zbar, weights, estimated: bool) -> float:
+    """The degrees of freedom of sum_i weights_i v_i with v from the fitted function
+    (Satterthwaite, by the delta method): the function's two numbers are worth sum nu at the
+    centre of the settings and less away from it."""
+    nu = np.asarray(nu, dtype=np.float64)
+    total = float(np.sum(nu))
+    zc = np.asarray(z, dtype=np.float64) - zbar
+    szz = float(np.sum(nu * zc * zc))
+    u0 = float(np.sum(weights))
+    if not estimated or szz <= 0 or u0 <= 0:
+        return total
+    lean = float(np.sum(weights * zc)) / u0
+    return 1.0 / (1.0 / total + lean * lean / szz)
+
+
+def _with_varying_scatter(result: Fit, runs: Runs) -> Fit:
+    """The pooled fit with errors from a variance that follows the setting's mean."""
+    z = _covariate(runs.space, runs.centre)
+    known = z is not None
+    counts = runs.counts.astype(np.float64)
+    nu = counts - 1.0
+    s2 = np.where(nu > 0, runs.within / np.maximum(nu, 1.0), 0.0)
+    zs = z if known else np.zeros(runs.settings)
+    a, b, zbar = _variance_fit(s2, zs, nu)
+    a, b = float(a), float(b)
+    v = np.exp(a + b * (zs - zbar))
+    # The constants are the count-weighted fit's, which does not depend on the variances. To
+    # first order they move by sum_i influence_i e_i for errors e_i in the settings' means, so
+    # their covariance is sum_i (v_i / n_i) influence_i influence_i^T whatever the variances.
+    _, link, g = _on_link(result, [runs.x])
+    influence = (g @ np.linalg.pinv((g * counts[:, None]).T @ g)) * counts[:, None]
+    per = v / counts
+    covariance = (influence * per[:, None]).T @ influence
+    stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
+    rss = float(np.sum((runs.centre - link) ** 2 / per))
+    bic, aicc = information(rss, result.n_obs, result.n_fitted)
+    estimated = bool(b != 0.0)
+    dofs = [_function_dof(zs, nu, zbar, influence[:, j] ** 2 * per, estimated)
+            for j in range(influence.shape[1])]
+    design = {"kind": "values", "space": runs.space, "follows_mean": known,
+              "z": zs.tolist(), "s2": s2.tolist(), "nu": nu.tolist(), "counts": counts.tolist(),
+              "a": a, "b": b, "zbar": zbar, "influence": influence.tolist()}
+    return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
+                               bic=bic, aicc=aicc, error_dof=float(min(dofs)) if dofs else result.error_dof,
+                               dispersion_design=design)
+
+
+def _design_function(design: dict, new: Optional[Runs] = None):
+    """(z, nu, counts, s2) of the fit settings a design records, with the new settings' after
+    them when given; z is all zero (one variance everywhere) unless both follow the mean."""
+    z = np.asarray(design["z"], dtype=np.float64)
+    nu = np.asarray(design["nu"], dtype=np.float64)
+    counts = np.asarray(design["counts"], dtype=np.float64)
+    s2 = np.asarray(design["s2"], dtype=np.float64)
+    if new is None:
+        return z, nu, counts, s2
+    z_new = _covariate(new.space, new.centre) if design.get("follows_mean", True) else None
+    if z_new is None:
+        z, z_new = np.zeros(len(z)), np.zeros(new.settings)
+    n_new = new.counts.astype(np.float64)
+    nu_new = n_new - 1.0
+    s2_new = np.where(nu_new > 0, new.within / np.maximum(nu_new, 1.0), 0.0)
+    return (np.concatenate([z, z_new]), np.concatenate([nu, nu_new]), np.concatenate([counts, n_new]),
+            np.concatenate([s2, s2_new]))
+
+
+def _seed(*arrays) -> np.random.Generator:
+    """A generator fixed by the numbers being tested, so that a test gives the same p twice."""
+    data = np.concatenate([np.asarray(a, dtype=np.float64).ravel() for a in arrays])
+    return np.random.default_rng(np.frombuffer(data.tobytes(), dtype=np.uint32))
+
+
+def varying_heldout_statistic(predicted: Sequence[float], parts, new: Runs, design: dict,
+                              simulations: int = 4000) -> "HeldoutTest":
+    """The held-out test of a law fitted with fit_runs(..., varying=True), from recorded
+    numbers: its predictions at the new settings on the fit scale, their `parts`
+    (kepler.covariance_parts: a row per fit setting, a column per new one), the new settings'
+    runs, and the fit's `dispersion_design` ("Scatter that follows the mean" in the module
+    docstring). The p comes from `simulations` draws of the whole procedure (0: from F, as if
+    the variances were as well known as a pooled one)."""
+    centre = np.asarray(predicted, dtype=np.float64).ravel()
+    m = new.settings
+    if design.get("space", new.space) != new.space:
+        raise ValueError(f"the law was fitted in {design.get('space')} space and the runs are in {new.space}")
+    if new.method != "mean":
+        raise ValueError("the law was fitted to plain means: summarise the new runs the same way")
+    H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T          # m x K
+    k = H.shape[1]
+    z, nu, counts, s2 = _design_function(design, new)
+    if len(centre) != m or H.shape[0] != m or k != len(design["z"]):
+        raise ValueError("predictions, parts and the new settings must agree in size")
+    total_dof = float(np.sum(nu))
+    reference = f"simulated ({simulations})" if simulations > 0 else f"F({m}, {max(total_dof - 2, 1):g})"
+    if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(H))):
+        return HeldoutTest(None, m, None, total_dof, reference,
+                           note="a prediction or a measurement is not finite")
+    if total_dof <= 0 or not np.sum(nu * s2) > 0:
+        return HeldoutTest(None, m, None, total_dof, reference,
+                           note="nothing says how uncertain one run is")
+    idx = np.arange(m)
+
+    def statistic(a, b, zbar, errors_fit, errors_new):
+        per = np.exp(a[..., None] + b[..., None] * (z - zbar)) / counts
+        d = errors_new - np.einsum("mk,...k->...m", H, errors_fit)
+        cov = np.einsum("mk,...k,jk->...mj", H, per[..., :k], H)
+        cov[..., idx, idx] += per[..., k:]
+        return np.einsum("...m,...m->...", d, np.linalg.solve(cov, d[..., None])[..., 0]), cov
+
+    a, b, zbar = _variance_fit(s2, z, nu)
+    r = new.centre - centre
+    d2, cov = statistic(a, b, zbar, np.zeros(k), r)
+    d2 = float(d2)
+    estimated = bool(b != 0.0)
+    sd = np.sqrt(np.maximum(np.diag(cov), 0.0))
+    points = []
+    for i in range(m):
+        weights = np.zeros(k + m)
+        weights[k + i] = 1.0
+        q = float(stats.t.ppf(0.975, max(_function_dof(z, nu, zbar, weights, estimated), 1.0)))
+        points.append({"x": float(new.x[i]), "observed": float(new.centre[i]), "predicted": float(centre[i]),
+                       "residual": float(r[i]), "z": float(r[i] / sd[i]) if sd[i] > 0 else None,
+                       "inside": bool(abs(r[i]) <= q * sd[i])})
+    if simulations <= 0:
+        dof = max(total_dof - (2.0 if estimated else 0.0), 1.0)
+        return HeldoutTest(d2, m, float(stats.f.sf(d2 / m, m, dof)), dof, reference, points)
+    # The whole procedure again, in worlds where the law is true and a run's variance is the
+    # function fitted to all the runs: each setting's mean drawn about the law, its variance
+    # estimate about the function, the function fitted again and d^2 computed as it was.
+    rng = _seed(centre, new.centre, new.within)
+    v = np.exp(a + b * (z - zbar))
+    errors = rng.standard_normal((simulations, k + m)) * np.sqrt(v / counts)
+    chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, k + m)) / np.maximum(nu, 1.0), 0.0)
+    a_s, b_s, _ = _variance_fit(v * chi, z, nu)
+    d2_s, _ = statistic(a_s, b_s, zbar, errors[:, :k], errors[:, k:])
+    d2_s = np.where(np.isfinite(d2_s), d2_s, np.inf)
+    p = float((1 + np.sum(d2_s >= d2 * (1 - 1e-12))) / (simulations + 1))
+    return HeldoutTest(d2, m, p, total_dof, reference, points)
+
+
+def _varying_lack_of_fit(fit_result: Fit, runs: Runs, law: np.ndarray, design: dict, df1: int,
+                         simulations: int = 4000) -> Optional["LackOfFit"]:
+    """Lack of fit when the scatter follows the mean: each setting's departure from the law
+    over its own variance, with p from simulating the procedure (the means drawn about the
+    law, the variance function fitted again)."""
+    z, nu, counts, s2 = _design_function(design)
+    if len(z) != runs.settings:
+        raise ValueError("these are not the runs the law was fitted to")
+    a, b, zbar = float(design["a"]), float(design["b"]), float(design["zbar"])
+    v = np.exp(a + b * (z - zbar))
+    statistic = float(np.sum(counts * (runs.centre - law) ** 2 / v)) / df1
+    _, _, g = _on_link(fit_result, [runs.x])
+    hat = g @ np.asarray(design["influence"], dtype=np.float64).T      # fitted = hat @ means
+    rng = _seed(runs.centre, runs.within, law)
+    errors = rng.standard_normal((simulations, len(z))) * np.sqrt(v / counts)
+    left = errors - errors @ hat.T
+    chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(z))) / np.maximum(nu, 1.0), 0.0)
+    a_s, b_s, _ = _variance_fit(v * chi, z, nu)
+    v_s = np.exp(a_s[:, None] + b_s[:, None] * (z - zbar))
+    sims = np.sum(counts * left ** 2 / v_s, axis=1) / df1
+    p = float((1 + np.sum(sims >= statistic * (1 - 1e-12))) / (simulations + 1))
+    return LackOfFit(statistic=statistic, df1=df1, df2=float(np.sum(nu)), p=p)
 
 
 @dataclass(frozen=True)
@@ -457,6 +748,13 @@ def heldout_test(fit_result: Fit, new, **options) -> HeldoutTest:
                          "robust=True and scale=fit.robust_scale")
     if robust is None and new.method == "huber":
         raise ValueError("the law was fitted to plain means: summarise the new runs the same way")
+    design = getattr(fit_result, "dispersion_design", None) or {}
+    if design.get("kind") == "values":
+        from kepler.tallies import covariance_parts
+
+        centre, _ = predict_covariance(fit_result, new.x)
+        return varying_heldout_statistic(centre, covariance_parts(fit_result, new.x), new, design,
+                                         **options)
     centre, cov = predict_covariance(fit_result, new.x)
     counts = new.counts if fit_result.noise_unit != "setting" else np.ones(new.settings)
     return heldout_statistic(centre, cov, new.centre, counts, fit_result.noise_variance,
@@ -490,6 +788,9 @@ def lack_of_fit(fit_result: Fit, runs) -> Optional[LackOfFit]:
     law, _ = predict_covariance(fit_result, runs.x)
     if not np.all(np.isfinite(law)):
         return None
+    design = getattr(fit_result, "dispersion_design", None) or {}
+    if design.get("kind") == "values":
+        return _varying_lack_of_fit(fit_result, runs, law, design, df1)
     ss = float(np.sum(runs.counts * (runs.centre - law) ** 2))
     statistic = ss / df1 / variance
     return LackOfFit(statistic=statistic, df1=df1, df2=runs.error_dof,

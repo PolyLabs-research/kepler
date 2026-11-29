@@ -48,12 +48,29 @@ guide where few events are expected, as at a probability near 0 or 1: there it m
 logistic law fail at the 1% level 9% of the time with 20 yes/no runs per setting. A law that predicts a rate below zero,
 or a probability outside 0 to 1, where tallies were measured has failed: p = 0.
 
+Counts whose dispersion grows. Runs that each have a rate of their own, drawn about the law,
+give counts whose variance grows with the square of the mean (a negative binomial: variance
+mu + mu^2 / k), so that their dispersion grows with the count. For counts the dispersion is
+therefore a line in a run's expected count m, D(m) = phi + psi m, fitted to each setting's
+Pearson estimate at its mean count per run (psi = 0 is the one dispersion above; phi = 1 the
+negative binomial). The law's constants are the Poisson fit's, which does not depend on the
+dispersion; their covariance is the sandwich A^-1 (sum D_i M_i g_i g_i^T) A^-1, linear in each
+setting's dispersion, and laws are ranked by the Poisson log-likelihood with each setting's
+part over its D. In the held-out test the function is fitted again to the
+fit settings' runs and the new settings' runs together, so that the new settings' variances come
+from a function fitted over counts as large as theirs and not extended to them: with few runs
+the slope is too uncertain to extend (a first version did, and a true law still failed four
+times too often). The predictions stay as they were fixed; only the measurements' own error
+uses the measurements' scatter. The p comes from simulating that whole procedure: in each
+simulated world runs are drawn at every setting, the law is fitted to them again (one step from
+the fitted constants) and the dispersion estimated again, and each world's dispersion is itself
+drawn from what the runs leave open about it (_bootstrap_p says why each of these matters).
+
 What this does not handle. Lack of fit uses the normal approximation (Pearson's chi-square),
-which is approximate where few events are expected. The dispersion is one number for every
-setting, so the variance is taken to grow in proportion to the mean (clumped events, batches of
-mixed quality). Where it grows faster, as when each run has a rate of its own drawn about the
-law (a negative binomial of fixed shape: variance mu + mu^2 / k), phi from settings with low
-rates is too small for settings with high ones; benchmark/tallies.py measures that too.
+which is approximate where few events are expected. For successes the dispersion is one number
+for every setting. For counts it is a line in the expected count, which covers a variance in
+proportion to the mean and one with a term in its square; a variance that follows the mean in
+some other way, or follows x and not the mean, is not modelled.
 """
 from __future__ import annotations
 
@@ -65,7 +82,7 @@ from typing import Optional, Sequence
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import Fit, Skeleton, fit, information, predict_covariance
+from kepler.fitting import Fit, Skeleton, _on_link, fit, information, predict_covariance
 
 KINDS = ("successes", "counts")
 
@@ -130,10 +147,59 @@ class Tallies:
         (the chi-square) when phi is fixed at 1."""
         return float(self.dof) if self.dispersion is not None else math.inf
 
+    @property
+    def mean_run(self) -> np.ndarray:
+        """Each setting's mean tally per run (for counts: the mean count of one run)."""
+        return self.total / self.runs
+
+    def dispersion_function(self, growing: bool = True) -> Optional[tuple]:
+        """(phi, psi) of the dispersion D(m) = phi + psi m, m a run's expected count, from the
+        runs (module docstring); None when they tell nothing about it. psi is 0 for successes,
+        with `growing` False, and with fewer than three informative settings."""
+        if self.dof == 0:
+            return None
+        inf = self.informative
+        if self.kind != "counts" or not growing or int(np.sum(inf)) < 3:
+            return float(self.dispersion), 0.0
+        nu = (self.runs[inf] - 1).astype(np.float64)
+        phi, psi = _dispersion_fit((self.pearson[inf] / nu)[None, :], self.mean_run[inf][None, :],
+                                   nu[None, :])
+        return float(phi[0]), float(psi[0])
+
     def to_dict(self) -> dict:
         return {"kind": self.kind, "x": self.x.tolist(), "runs": self.runs.tolist(),
                 "total": self.total.tolist(), "size": self.size.tolist(),
                 "dispersion": self.dispersion, "dof": self.dof}
+
+
+FLOOR = 0.05  # no dispersion is taken to be smaller than this
+
+
+def _dispersion_fit(d: np.ndarray, m: np.ndarray, nu: np.ndarray, iterations: int = 6):
+    """(phi, psi) of D(m) = phi + psi m fitted to each setting's dispersion estimate d (its
+    Pearson chi-square over its degrees of freedom nu) at its mean count per run m: weighted
+    least squares with weights nu / D^2, iterated (d varies as D^2 / nu), with psi >= 0 and
+    phi >= 0. Rows are separate problems (the data, or one simulation each); a setting with
+    nu = 0 is left out. With psi at its bound phi is the pooled estimate, sum nu d / sum nu."""
+    d, m, nu = (np.asarray(v, dtype=np.float64) for v in (d, m, nu))
+    total = np.maximum(nu.sum(axis=1), 1e-300)
+    pooled = (nu * d).sum(axis=1) / total
+    phi, psi = pooled.copy(), np.zeros_like(pooled)
+    for _ in range(iterations):
+        D = np.maximum(phi[:, None] + psi[:, None] * m, FLOOR)
+        w = nu / D ** 2
+        sw, sm, smm = w.sum(axis=1), (w * m).sum(axis=1), (w * m * m).sum(axis=1)
+        sd, smd = (w * d).sum(axis=1), (w * m * d).sum(axis=1)
+        det = sw * smm - sm * sm
+        with np.errstate(all="ignore"):
+            slope = (sw * smd - sm * sd) / det
+            level = (sd - slope * sm) / sw
+            origin = smd / smm  # the slope of a line through the origin, for phi at its bound
+        flat = ~np.isfinite(slope) | ~np.isfinite(level) | (det <= 1e-12 * sw * smm) | (slope <= 0)
+        below = ~flat & (level < 0)
+        psi = np.where(flat, 0.0, np.where(below, np.where(np.isfinite(origin), origin, 0.0), slope))
+        phi = np.where(flat, pooled, np.where(below, 0.0, level))
+    return phi, psi
 
 
 def _pearson(kind: str, values: np.ndarray, sizes: np.ndarray):
@@ -187,201 +253,69 @@ def tally(x: Sequence[float], y: Sequence[float], kind: str = "successes", *,
                    np.array(informative, dtype=bool))
 
 
-def fit_tally(skeleton: Skeleton, tallies: Tallies, *, p0: Optional[Sequence[float]] = None,
-              max_nfev: int = 2000) -> Fit:
+def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
+              p0: Optional[Sequence[float]] = None, max_nfev: int = 2000) -> Fit:
     """A law for the probability (rate) fitted by maximum likelihood to each setting's totals,
-    with the dispersion from the runs (module docstring). The Fit carries `noise_variance` =
-    phi and `noise_unit` = "dispersion" when phi was estimated, and `error_dof` its degrees of
-    freedom (infinite when phi is 1)."""
-    if tallies.kind == "successes":
-        result = fit(skeleton, tallies.x, tallies.total, likelihood="binomial", trials=tallies.size,
-                     p0=p0, max_nfev=max_nfev)
-    else:
-        result = fit(skeleton, tallies.x, tallies.total, likelihood="poisson", exposure=tallies.size,
-                     p0=p0, max_nfev=max_nfev)
-    phi = tallies.dispersion
-    if phi is None or not result.success:
+    with the dispersion from the runs (module docstring). `growing` False keeps one dispersion
+    for every setting of counts. The Fit carries `noise_variance` = phi, `noise_unit` =
+    "dispersion", `error_dof` (infinite when the dispersion is 1 and not estimated), and
+    `dispersion_design`: phi and psi, and what the held-out test needs to simulate them."""
+    likelihood, size_name = (("binomial", "trials") if tallies.kind == "successes"
+                             else ("poisson", "exposure"))
+    result = fit(skeleton, tallies.x, tallies.total, likelihood=likelihood,
+                 **{size_name: tallies.size}, p0=p0, max_nfev=max_nfev)
+    function = tallies.dispersion_function(growing)
+    if function is None or not result.success:
         return dataclasses.replace(result, noise_variance=1.0, error_dof=math.inf,
                                    noise_unit="dispersion")
-    phi = max(phi, 1e-12)
-    neg2 = result.neg2loglik / phi
-    bic, aicc = information(neg2, result.n_obs, result.n_fitted)
-    inf = tallies.informative
-    design = {"runs": tallies.runs[inf].tolist(), "each": (tallies.size[inf] / tallies.runs[inf]).tolist(),
-              "proportion": tallies.proportion[inf].tolist(), "kind": tallies.kind}
+    phi, psi = function
+    grows = bool(growing and tallies.kind == "counts" and int(np.sum(tallies.informative)) >= 3)
+    design = {"kind": tallies.kind, "phi": phi, "psi": psi, "growing": grows,
+              "runs": tallies.runs.tolist(), "each": (tallies.size / tallies.runs).tolist(),
+              "proportion": tallies.proportion.tolist(), "pearson": tallies.pearson.tolist(),
+              "informative": tallies.informative.tolist()}
+    if not grows:  # one dispersion: the covariance times it, the log-likelihood over it
+        phi = max(phi, 1e-12)
+        covariance = result.covariance * phi
+        neg2 = result.neg2loglik / phi
+    else:
+        # The estimates are the Poisson fit's, which does not depend on the dispersion. Their
+        # covariance does: A^-1 (sum_i D_i M_i g_i g_i^T) A^-1, with M_i a setting's expected
+        # total, g_i the gradient of log mu there and A = sum_i M_i g_i g_i^T (the sandwich),
+        # which is sum_i D_i a_i a_i^T for a_i = sqrt(M_i) A^-1 g_i: linear in each setting's
+        # dispersion, so that it can be recomputed for any dispersion (covariance_parts).
+        _, link, g = _on_link(result, [tallies.x])
+        M = tallies.size * np.exp(link)
+        D = np.maximum(phi + psi * tallies.mean_run, FLOOR)
+        influence = (g @ np.linalg.pinv((g * M[:, None]).T @ g)) * np.sqrt(M)[:, None]
+        covariance = (influence * D[:, None]).T @ influence
+        with np.errstate(all="ignore"):
+            neg2 = float(np.sum(2.0 * (M - tallies.total * np.log(M)) / D))
+        design["influence"] = influence.tolist()
+        design["expected"] = M.tolist()
+    stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(covariance))
+    n_obs = result.n_obs
+    bic, aicc = information(neg2, n_obs, result.n_fitted)
     return dataclasses.replace(
-        result,
-        covariance=result.covariance * phi,
-        stderr=tuple(float(e * math.sqrt(phi)) for e in result.stderr),
-        neg2loglik=neg2, bic=bic, aicc=aicc,
+        result, covariance=covariance, stderr=stderr, neg2loglik=neg2, bic=bic, aicc=aicc,
         noise_variance=phi, error_dof=float(tallies.dof), noise_unit="dispersion",
         dispersion_design=design,
     )
 
 
-def _response(fit_result: Fit, x) -> tuple:
-    """(mu, its covariance) on the probability (rate) scale, from the link scale."""
-    centre, cov = predict_covariance(fit_result, x)
-    if fit_result.likelihood == "binomial":
-        mu = 1.0 / (1.0 + np.exp(-centre))
-        slope = mu * (1.0 - mu)
-    else:
-        mu = np.exp(centre)
-        slope = mu
-    return mu, cov * np.outer(slope, slope)
-
-
-def _check(fit_result: Fit, tallies: Tallies) -> None:
-    expected = {"successes": "binomial", "counts": "poisson"}[tallies.kind]
-    if fit_result.likelihood != expected:
-        raise ValueError(f"these tallies are {tallies.kind}, and the law was fitted with a "
-                         f"{fit_result.likelihood} likelihood")
-
-
-def tally_heldout_test(fit_result: Fit, new: Tallies, simulations: int = 4000):
-    """The law's predicted probabilities (rates) against new settings' tallies (module
-    docstring): a kepler.runs.HeldoutTest. Its p comes from `simulations` draws of the tallies
-    under the law (0: from the chi-square or F, the normal approximation)."""
-    from kepler.runs import HeldoutTest, heldout_statistic
-
-    _check(fit_result, new)
-    if not fit_result.success:
-        return HeldoutTest(None, new.settings, None, fit_result.error_dof, "-",
-                           note=f"the fit failed: {fit_result.message}")
-    centre, cov_link = predict_covariance(fit_result, new.x)
-    phi = fit_result.noise_variance if fit_result.noise_variance is not None else 1.0
-    dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
-    return tally_heldout_statistic(new.kind, centre, cov_link, new, phi, dof, simulations,
-                                   design=getattr(fit_result, "dispersion_design", None))
-
-
-def tally_heldout_statistic(kind: str, centre, cov_link, new: Tallies, dispersion: float,
-                            error_dof: float, simulations: int = 4000, design: Optional[dict] = None):
-    """The held-out test from recorded numbers (module docstring): the law's predictions on the
-    logit (successes) or log (counts) scale with their covariance, the new settings' tallies,
-    the dispersion and its degrees of freedom, and the fit settings' design (fit_tally's
-    Fit.dispersion_design), from which the dispersion's sampling distribution is simulated."""
-    from kepler.runs import HeldoutTest, heldout_statistic
-
-    if new.kind != kind:
-        raise ValueError(f"these tallies are {new.kind}, and the law is for {kind}")
-    centre = np.asarray(centre, dtype=np.float64).ravel()
-    cov_link = np.atleast_2d(np.asarray(cov_link, dtype=np.float64))
-    if kind == "successes":
-        mu = 1.0 / (1.0 + np.exp(-centre))
-        slope = mu * (1.0 - mu)
-    else:
-        mu = np.exp(centre)
-        slope = mu
-    cov = cov_link * np.outer(slope, slope)
-    impossible = ~np.isfinite(mu) | (mu < 0) | ((mu > 1) if new.kind == "successes" else False)
-    if np.any(impossible):
-        where = ", ".join(f"{v:g}" for v in new.x[impossible])
-        what = "a probability outside 0 to 1" if new.kind == "successes" else "a rate below zero"
-        return HeldoutTest(math.inf, new.settings, 0.0, error_dof, "impossible",
-                           note=f"the law predicts {what} at x = {where}")
-    phi, dof = float(dispersion), float(error_dof)
-    if new.kind == "successes":
-        own = phi * mu * (1.0 - mu) / new.size
-    else:
-        own = phi * mu / new.size
-    test = heldout_statistic(mu, cov, new.proportion, np.ones(new.settings), None, dof, x=new.x,
-                             variances=own)
-    if not test.tested or simulations <= 0:
-        return test
-    p = _simulated_p(new, centre, cov_link, mu, cov + np.diag(own), test.d2, phi, dof, simulations,
-                     design)
-    return dataclasses.replace(test, p=p, reference=f"simulated ({simulations})")
-
-
-def _dispersion_draws(kind: str, design: Optional[dict], phi: float, dof: float, simulations: int,
-                      rng: np.random.Generator) -> np.ndarray:
-    """Draws of the dispersion for the held-out simulation, as (the dispersion the runs are
-    drawn with, the factor the predictions' covariance is scaled by). With the fit settings' design, its
-    sampling distribution is simulated: runs drawn at each informative setting about its pooled
-    proportion with the estimated dispersion, the dispersion estimated from them again, and the
-    ratio used as a pivot (phi / (phi* / phi)). Pearson's estimate from runs that vary more than
-    chance has a longer tail than a chi-square's, which made a true law fail at the 1% level up
-    to 2.4% of the time with 3 runs per setting (benchmark/tallies.py). Without a design, the
-    chi-square on the dispersion's degrees of freedom."""
-    if not (math.isfinite(dof) and dof > 0):
-        return np.ones(simulations), np.ones(simulations)
-    if not design or not design.get("runs"):
-        scale = dof / rng.chisquare(dof, simulations)
-        return np.maximum(phi * scale, 1.0), scale
-    truth = max(phi, 1.0)
-    chi2 = np.zeros(simulations)
-    informative_dof = np.zeros(simulations)
-    for runs, each, prop in zip(design["runs"], design["each"], design["proportion"]):
-        runs = int(runs)
-        draws = _draw_runs(kind, np.full(simulations, prop), np.full(simulations, truth), runs, each, rng)
-        sizes = np.full((simulations, runs), max(int(round(each)), 1) if kind == "successes" else each)
-        pooled = draws.sum(axis=1) / sizes.sum(axis=1)
-        if kind == "successes":
-            ok = (pooled > 0) & (pooled < 1)
-            expected = sizes * pooled[:, None]
-            var = expected * (1 - pooled[:, None])
-        else:
-            ok = pooled > 0
-            expected = sizes * pooled[:, None]
-            var = expected
-        with np.errstate(all="ignore"):
-            x2 = np.where(ok, np.sum((draws - expected) ** 2 / np.where(var > 0, var, 1.0), axis=1), 0.0)
-        chi2 += x2
-        informative_dof += np.where(ok, runs - 1, 0)
-    with np.errstate(all="ignore"):
-        estimate = np.where(informative_dof > 0, chi2 / np.maximum(informative_dof, 1), truth)
-    ratio = np.clip(estimate / truth, 1e-6, None)
-    return np.maximum(phi / ratio, 1.0), 1.0 / ratio
-
-
-def _draw_runs(kind, mean, phis, runs, each, rng):
-    """Each run's tally at one setting, for each simulation (rows), about `mean` with
-    dispersion `phis` (beta-binomial or negative binomial above 1)."""
-    s = len(mean)
-    if kind == "successes":
-        t = max(int(round(each)), 1)
-        p = np.broadcast_to(np.clip(mean, 0.0, 1.0)[:, None], (s, runs)).copy()
-        extra = (phis > 1.0) & (t > 1)
-        if np.any(extra):
-            rho = np.clip((phis[extra] - 1.0) / (t - 1), 1e-9, 0.999)[:, None]
-            m = np.clip(mean[extra], 1e-12, 1 - 1e-12)[:, None]
-            a = np.broadcast_to(m * (1 - rho) / rho, (len(rho), runs))
-            b = np.broadcast_to((1 - m) * (1 - rho) / rho, (len(rho), runs))
-            p[extra] = rng.beta(a, b)
-        return rng.binomial(t, p).astype(float)
-    lam = np.broadcast_to((np.clip(mean, 0.0, None) * each)[:, None], (s, runs)).copy()
-    out = rng.poisson(lam).astype(float)
-    extra = phis > 1.0
-    if np.any(extra):
-        size = np.clip(lam[extra] / (phis[extra, None] - 1.0), 1e-9, None)
-        out[extra] = rng.negative_binomial(size, size / (size + lam[extra])).astype(float)
-    return out
-
-
-def _simulated_p(new: Tallies, centre, cov_link, mu, total, d2, phi, dof, simulations, design) -> float:
-    """The chance of a d^2 at least this large if the law is right, by simulation: the law's
-    predictions drawn with their uncertainty on the logit (log) scale, phi from its sampling
-    distribution when it was estimated, and each setting's runs drawn about them (binomial or
-    Poisson, beta-binomial or negative binomial with phi > 1). The normal approximation fails
-    where few events are expected, as at a probability near 0 or 1 (benchmark/tallies.py)."""
-    seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
-    rng = np.random.default_rng(seed)
-    vals, vecs = np.linalg.eigh((cov_link + cov_link.T) / 2.0)
-    root = vecs * np.sqrt(np.clip(vals, 0.0, None))
-    phis, scale = _dispersion_draws(new.kind, design, phi, dof, simulations, rng)
-    # the constants are as uncertain as the dispersion each draw supposes: their covariance was
-    # estimated with phi, so it scales with phi* / phi
-    eta = centre + (rng.standard_normal((simulations, len(centre))) @ root.T) * np.sqrt(scale)[:, None]
-    drawn = 1.0 / (1.0 + np.exp(-eta)) if new.kind == "successes" else np.exp(eta)
-    props = np.empty_like(drawn)
-    for j in range(new.settings):
-        runs, size = int(new.runs[j]), float(new.size[j])
-        props[:, j] = _draw_runs(new.kind, drawn[:, j], phis, runs, size / runs, rng).sum(axis=1) / size
-    inverse = np.linalg.pinv(total)
-    r = props - mu
-    d2_sim = np.einsum("si,ij,sj->s", r, inverse, r)
-    return float((1 + np.sum(d2_sim >= d2 * (1 - 1e-12))) / (simulations + 1))
+def covariance_parts(fit_result: Fit, x) -> Optional[np.ndarray]:
+    """For a law whose fit records how its constants move with each setting (fit_tally for
+    counts whose dispersion may grow; kepler.runs.fit_runs with varying=True): H, one row per
+    fit setting and one column per x, such that the covariance of the law's predictions at x on
+    the fit's scale is sum_i w_i H_i^T H_i, for any dispersions D_i = w_i at the fit settings
+    (counts) or any variances of their means w_i = v_i / n_i (values). The held-out test needs
+    it to recompute that covariance in each simulated world. None for other fits."""
+    design = getattr(fit_result, "dispersion_design", None) or {}
+    if "influence" not in design:
+        return None
+    xs = np.atleast_1d(np.asarray(x, dtype=np.float64))
+    _, _, g = _on_link(fit_result, [xs])
+    return np.asarray(design["influence"], dtype=np.float64) @ g.T
 
 
 def _response(fit_result: Fit, x) -> tuple:
@@ -417,15 +351,18 @@ def tally_heldout_test(fit_result: Fit, new: Tallies, simulations: int = 4000):
     phi = fit_result.noise_variance if fit_result.noise_variance is not None else 1.0
     dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
     return tally_heldout_statistic(new.kind, centre, cov_link, new, phi, dof, simulations,
-                                   design=getattr(fit_result, "dispersion_design", None))
+                                   design=getattr(fit_result, "dispersion_design", None),
+                                   parts=covariance_parts(fit_result, new.x))
 
 
 def tally_heldout_statistic(kind: str, centre, cov_link, new: Tallies, dispersion: float,
-                            error_dof: float, simulations: int = 4000, design: Optional[dict] = None):
+                            error_dof: float, simulations: int = 4000, design: Optional[dict] = None,
+                            parts=None):
     """The held-out test from recorded numbers (module docstring): the law's predictions on the
     logit (successes) or log (counts) scale with their covariance, the new settings' tallies,
-    the dispersion and its degrees of freedom, and the fit settings' design (fit_tally's
-    Fit.dispersion_design), from which the dispersion's sampling distribution is simulated."""
+    the dispersion and its degrees of freedom, the fit settings' design (fit_tally's
+    Fit.dispersion_design), from which the dispersion's sampling distribution is simulated, and
+    for counts whose dispersion may grow the predictions' `parts` (covariance_parts)."""
     from kepler.runs import HeldoutTest, heldout_statistic
 
     if new.kind != kind:
@@ -446,7 +383,14 @@ def tally_heldout_statistic(kind: str, centre, cov_link, new: Tallies, dispersio
         return HeldoutTest(math.inf, new.settings, 0.0, error_dof, "impossible",
                            note=f"the law predicts {what} at x = {where}")
     phi, dof = float(dispersion), float(error_dof)
-    if new.kind == "successes":
+    growing = (kind == "counts" and bool((design or {}).get("growing")) and parts is not None
+               and math.isfinite(dof) and dof > 0)
+    if growing:
+        # The dispersion from the fit settings' runs and the new settings' runs together: a
+        # function fitted over counts as large as the new ones, not extended to them.
+        phi_c, psi_c = _combined_function(design, new)
+        own = np.maximum(phi_c + psi_c * mu * new.size / new.runs, FLOOR) * mu / new.size
+    elif new.kind == "successes":
         own = phi * mu * (1.0 - mu) / new.size
     else:
         own = phi * mu / new.size
@@ -454,55 +398,199 @@ def tally_heldout_statistic(kind: str, centre, cov_link, new: Tallies, dispersio
                              variances=own)
     if not test.tested or simulations <= 0:
         return test
-    p = _simulated_p(new, centre, cov_link, mu, cov + np.diag(own), test.d2, phi, dof, simulations,
-                     design)
+    if growing:
+        p = _bootstrap_p(new, centre, np.asarray(parts, dtype=np.float64), mu, test.d2, design,
+                         phi_c, psi_c, simulations)
+    else:
+        p = _simulated_p(new, centre, cov_link, mu, cov + np.diag(own), test.d2, phi, dof,
+                         simulations, design)
     return dataclasses.replace(test, p=p, reference=f"simulated ({simulations})")
 
 
+def _design_arrays(design: dict, informative_only: bool = False):
+    """(runs, trials or exposure per run, proportion, mean count per run, Pearson chi-square,
+    informative) of the fit settings a design records."""
+    runs = np.array(design["runs"], dtype=int)
+    each = np.array(design["each"], dtype=np.float64)
+    prop = np.array(design["proportion"], dtype=np.float64)
+    pearson = np.array(design.get("pearson", np.zeros(len(runs))), dtype=np.float64)
+    inf = np.array(design.get("informative", np.ones(len(runs), dtype=bool)), dtype=bool)
+    if informative_only:
+        runs, each, prop, pearson, inf = runs[inf], each[inf], prop[inf], pearson[inf], inf[inf]
+    return runs, each, prop, prop * each, pearson, inf
+
+
+def _combined_function(design: dict, new: Tallies):
+    """(phi, psi) of the dispersion from the fit settings' runs (the design) and the new
+    settings' runs together."""
+    runs, _, _, means, pearson, _ = _design_arrays(design, informative_only=True)
+    nu_fit = (runs - 1).astype(np.float64)
+    inf = new.informative
+    nu_new = (new.runs[inf] - 1).astype(np.float64)
+    nu = np.concatenate([nu_fit, nu_new])
+    d = np.concatenate([pearson / nu_fit, new.pearson[inf] / nu_new])
+    m = np.concatenate([means, new.mean_run[inf]])
+    phi, psi = _dispersion_fit(d[None, :], m[None, :], nu[None, :])
+    return float(phi[0]), float(psi[0])
+
+
+def _pearson_of(draws: np.ndarray, each: float):
+    """(dispersion estimate, mean count per run, degrees of freedom) of simulated counts, one
+    row per simulation: a setting whose runs are all zero says nothing (0 degrees of freedom)."""
+    runs = draws.shape[1]
+    mean = draws.mean(axis=1)
+    ok = (mean > 0) & (runs >= 2)
+    with np.errstate(all="ignore"):
+        x2 = np.sum((draws - mean[:, None]) ** 2, axis=1) / np.where(mean > 0, mean, 1.0)
+    return np.where(ok, x2 / max(runs - 1, 1), 0.0), mean, np.where(ok, runs - 1, 0).astype(np.float64)
+
+
+def _simulated_runs(rng, simulations, runs, each, rates, dispersions):
+    """Runs drawn at each setting (columns) in each simulated world (rows), summarised:
+    (dispersion estimates, mean counts per run, degrees of freedom, totals over exposure).
+    `rates` and `dispersions` are per world and setting."""
+    columns = len(runs)
+    d, m, nu, props = (np.zeros((simulations, columns)) for _ in range(4))
+    for i in range(columns):
+        draws = _draw_runs("counts", rates[:, i], dispersions[:, i], int(runs[i]), each[i], rng,
+                           under=True)
+        d[:, i], m[:, i], nu[:, i] = _pearson_of(draws, each[i])
+        props[:, i] = draws.sum(axis=1) / (runs[i] * each[i])
+    return d, m, nu, props
+
+
+PIVOT_LIMIT = 20.0  # a simulated world's dispersion is within this factor of the estimate
+
+
+def _bootstrap_p(new: Tallies, centre, parts, mu, d2, design, phi_c, psi_c, simulations) -> float:
+    """The chance of a d^2 at least this large if the law is right, for counts whose dispersion
+    may grow, by simulating the whole procedure.
+
+    The worlds. In each the law is true with the fitted constants. The dispersion estimated
+    from all the runs, D^, is not the true one, and with few runs it is both uncertain and low
+    (a setting's Pearson estimate divides by its own mean count, which is high when its runs
+    scatter high). So each simulated world has a dispersion of its own, drawn from what the
+    runs leave open: runs are drawn in a world with D^, the function is estimated from them as
+    it was from the data, D', and the world's dispersion is D^ turned about that estimate,
+    D^ (D^ / D') at every setting (if estimates come out low by a fifth, the truth behind an
+    estimate is higher by a fifth).
+
+    In each world runs are drawn at the fit settings and at the new ones, and analysed as the
+    data were: the law is fitted again to the fit settings' totals (one step from the fitted
+    constants, which is what `parts` gives: the predictions move by the totals' departures
+    from their expected values), the dispersion is estimated from the fit runs alone (the
+    predictions' covariance) and from all of them (the new settings' own variances), and d^2
+    is computed. Fitting the law again matters: counts that scatter far more than a Poisson's
+    are skewed, and runs that happen to lie low give both low predictions and a low
+    dispersion, which a prediction error drawn on its own would miss."""
+    seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
+    rng = np.random.default_rng(seed)
+    runs_f, each_f, prop_f, _, _, _ = _design_arrays(design)
+    k, columns = len(runs_f), new.settings
+    size_f = runs_f * each_f
+    expected = np.asarray(design.get("expected", prop_f * size_f), dtype=np.float64)
+    each_n = new.size / new.runs
+    runs_all = np.concatenate([runs_f, new.runs])
+    each_all = np.concatenate([each_f, each_n])
+    rates = np.concatenate([expected / size_f, mu])           # the law, at every setting
+    means_all = rates * each_all                               # a run's expected count
+    rates_all = np.broadcast_to(rates, (simulations, k + columns))
+    estimate = np.maximum(phi_c + psi_c * means_all, FLOOR)
+    # what the estimate comes out as in a world that has it, and the worlds that leaves open
+    d, m, nu, _ = _simulated_runs(rng, simulations, runs_all, each_all, rates_all,
+                                  np.broadcast_to(estimate, (simulations, k + columns)))
+    phi_1, psi_1 = _dispersion_fit(d, m, nu)
+    seen = np.maximum(phi_1[:, None] + psi_1[:, None] * means_all, FLOOR)
+    world = estimate * np.clip(estimate / seen, 1.0 / PIVOT_LIMIT, PIVOT_LIMIT)
+    # each world: runs, and the analysis again
+    d, m, nu, props = _simulated_runs(rng, simulations, runs_all, each_all, rates_all, world)
+    departures = (props[:, :k] * size_f - expected) / np.sqrt(np.maximum(expected, 1e-300))
+    with np.errstate(all="ignore"):
+        mu_s = np.exp(centre + departures @ parts)             # each world's predictions
+    phi_f, psi_f = _dispersion_fit(d[:, :k], m[:, :k], nu[:, :k])
+    phi_a, psi_a = _dispersion_fit(d, m, nu)
+    again_f = np.maximum(phi_f[:, None] + psi_f[:, None] * m[:, :k], FLOOR)  # at the simulated means
+    cov_link = np.einsum("sk,kj,kl->sjl", again_f, parts, parts)
+    total = cov_link * mu_s[:, :, None] * mu_s[:, None, :]
+    own = np.maximum(phi_a[:, None] + psi_a[:, None] * mu_s * each_n, FLOOR) * mu_s / new.size
+    total[:, np.arange(columns), np.arange(columns)] += own
+    r = props[:, k:] - mu_s
+    with np.errstate(all="ignore"):
+        try:
+            solved = np.linalg.solve(total, r[:, :, None])[:, :, 0]
+        except np.linalg.LinAlgError:
+            solved = np.einsum("sij,sj->si", np.linalg.pinv(total), r)
+    d2_sim = np.einsum("si,si->s", r, solved)
+    d2_sim = np.where(np.isfinite(d2_sim), d2_sim, np.inf)
+    return float((1 + np.sum(d2_sim >= d2 * (1 - 1e-12))) / (simulations + 1))
+
+
 def _dispersion_draws(kind: str, design: Optional[dict], phi: float, dof: float, simulations: int,
-                      rng: np.random.Generator) -> np.ndarray:
-    """Draws of the dispersion for the held-out simulation, as (the dispersion the runs are
-    drawn with, the factor the predictions' covariance is scaled by). With the fit settings' design, its
-    sampling distribution is simulated: runs drawn at each informative setting about its pooled
-    proportion with the estimated dispersion, the dispersion estimated from them again, and the
-    ratio used as a pivot (phi / (phi* / phi)). Pearson's estimate from runs that vary more than
-    chance has a longer tail than a chi-square's, which made a true law fail at the 1% level up
-    to 2.4% of the time with 3 runs per setting (benchmark/tallies.py). Without a design, the
-    chi-square on the dispersion's degrees of freedom."""
+                      rng: np.random.Generator, new_means: np.ndarray):
+    """Draws of the dispersion for the held-out simulation, as (the dispersion each new
+    setting's runs are drawn with, one column per new setting; the factor the predictions'
+    covariance is scaled by).
+
+    With the fit settings' design the dispersion's sampling distribution is simulated: runs
+    drawn at each informative setting about its pooled proportion with the estimated
+    dispersion there, phi and psi estimated from them again as from the data, and the ratio of
+    the re-estimate to the estimate, at each new setting's predicted count per run, used as a
+    pivot (D / (D* / D)). That carries the uncertainty of extending psi to counts larger than
+    any fitted, and of Pearson's estimate itself, whose tail from runs that vary more than
+    chance is longer than a chi-square's. Without a design, the chi-square on the dispersion's
+    degrees of freedom."""
+    columns = len(new_means)
     if not (math.isfinite(dof) and dof > 0):
-        return np.ones(simulations), np.ones(simulations)
-    if not design or not design.get("runs"):
+        return np.ones((simulations, columns)), np.ones(simulations)
+    if not design or not np.any(design.get("informative", design.get("runs"))):
         scale = dof / rng.chisquare(dof, simulations)
-        return np.maximum(phi * scale, 1.0), scale
-    truth = max(phi, 1.0)
-    chi2 = np.zeros(simulations)
-    informative_dof = np.zeros(simulations)
-    for runs, each, prop in zip(design["runs"], design["each"], design["proportion"]):
-        runs = int(runs)
-        draws = _draw_runs(kind, np.full(simulations, prop), np.full(simulations, truth), runs, each, rng)
-        sizes = np.full((simulations, runs), max(int(round(each)), 1) if kind == "successes" else each)
-        pooled = draws.sum(axis=1) / sizes.sum(axis=1)
+        return np.maximum(phi * scale, 1.0)[:, None] * np.ones(columns), scale
+    psi = float(design.get("psi") or 0.0) if kind == "counts" else 0.0
+    growing = bool(design.get("growing")) and kind == "counts"
+    runs, each, prop, _, _, _ = _design_arrays(design, informative_only=True)
+    fit_means = prop * each if kind == "counts" else prop
+    at_fit = np.maximum(phi + psi * fit_means, FLOOR) if kind == "counts" else np.full(len(runs), phi)
+    truth_fit = np.maximum(at_fit, 1.0)  # runs are drawn with at least chance's variation
+    d = np.zeros((simulations, len(runs)))
+    m = np.zeros((simulations, len(runs)))
+    nu = np.zeros((simulations, len(runs)))
+    for i in range(len(runs)):
+        draws = _draw_runs(kind, np.full(simulations, prop[i]), np.full(simulations, truth_fit[i]),
+                           int(runs[i]), each[i], rng)
+        size = max(int(round(each[i])), 1) if kind == "successes" else each[i]
+        pooled = draws.sum(axis=1) / (size * runs[i])
+        expected = size * pooled
         if kind == "successes":
             ok = (pooled > 0) & (pooled < 1)
-            expected = sizes * pooled[:, None]
-            var = expected * (1 - pooled[:, None])
+            var = expected * (1 - pooled)
         else:
             ok = pooled > 0
-            expected = sizes * pooled[:, None]
             var = expected
         with np.errstate(all="ignore"):
-            x2 = np.where(ok, np.sum((draws - expected) ** 2 / np.where(var > 0, var, 1.0), axis=1), 0.0)
-        chi2 += x2
-        informative_dof += np.where(ok, runs - 1, 0)
-    with np.errstate(all="ignore"):
-        estimate = np.where(informative_dof > 0, chi2 / np.maximum(informative_dof, 1), truth)
-    ratio = np.clip(estimate / truth, 1e-6, None)
-    return np.maximum(phi / ratio, 1.0), 1.0 / ratio
+            x2 = np.sum((draws - expected[:, None]) ** 2, axis=1) / np.where(var > 0, var, 1.0)
+        nu[:, i] = np.where(ok, runs[i] - 1, 0)
+        d[:, i] = np.where(ok, x2 / max(runs[i] - 1, 1), 0.0)
+        m[:, i] = draws.mean(axis=1)
+    if growing:
+        phi_s, psi_s = _dispersion_fit(d, m, nu)
+    else:
+        with np.errstate(all="ignore"):
+            phi_s = np.where(nu.sum(axis=1) > 0, (nu * d).sum(axis=1) / np.maximum(nu.sum(axis=1), 1), phi)
+        psi_s = np.zeros(simulations)
+    new_means = np.asarray(new_means, dtype=np.float64)
+    at_new = np.maximum(phi + psi * new_means, FLOOR) if kind == "counts" else np.full(columns, phi)
+    again_new = np.maximum(phi_s[:, None] + psi_s[:, None] * new_means[None, :], 1e-6)
+    again_fit = np.maximum(phi_s[:, None] + psi_s[:, None] * fit_means[None, :], 1e-6)
+    ratio_new = again_new / np.maximum(at_new, 1.0)[None, :]
+    ratio_fit = again_fit / truth_fit[None, :]
+    return np.maximum(at_new[None, :] / ratio_new, 1.0), np.mean(1.0 / ratio_fit, axis=1)
 
 
-def _draw_runs(kind, mean, phis, runs, each, rng):
+def _draw_runs(kind, mean, phis, runs, each, rng, under=False):
     """Each run's tally at one setting, for each simulation (rows), about `mean` with
-    dispersion `phis` (beta-binomial or negative binomial above 1)."""
+    dispersion `phis` (beta-binomial or negative binomial above 1). Below 1 the draws are plain
+    binomial or Poisson ones unless `under` is set: counts are then binomial with n = lambda /
+    (1 - phi) chances of lambda / n each, whose mean is lambda and variance phi lambda."""
     s = len(mean)
     if kind == "successes":
         t = max(int(round(each)), 1)
@@ -521,6 +609,10 @@ def _draw_runs(kind, mean, phis, runs, each, rng):
     if np.any(extra):
         size = np.clip(lam[extra] / (phis[extra, None] - 1.0), 1e-9, None)
         out[extra] = rng.negative_binomial(size, size / (size + lam[extra])).astype(float)
+    less = (phis < 1.0) if under else np.zeros(s, dtype=bool)
+    if np.any(less):
+        chances = np.maximum(np.rint(lam[less] / (1.0 - phis[less, None])), np.maximum(np.ceil(lam[less]), 1.0))
+        out[less] = rng.binomial(chances.astype(np.int64), np.clip(lam[less] / chances, 0.0, 1.0)).astype(float)
     return out
 
 
@@ -534,7 +626,8 @@ def _simulated_p(new: Tallies, centre, cov_link, mu, total, d2, phi, dof, simula
     rng = np.random.default_rng(seed)
     vals, vecs = np.linalg.eigh((cov_link + cov_link.T) / 2.0)
     root = vecs * np.sqrt(np.clip(vals, 0.0, None))
-    phis, scale = _dispersion_draws(new.kind, design, phi, dof, simulations, rng)
+    phis, scale = _dispersion_draws(new.kind, design, phi, dof, simulations, rng,
+                                    mu * new.size / new.runs)
     # the constants are as uncertain as the dispersion each draw supposes: their covariance was
     # estimated with phi, so it scales with phi* / phi
     eta = centre + (rng.standard_normal((simulations, len(centre))) @ root.T) * np.sqrt(scale)[:, None]
@@ -542,41 +635,17 @@ def _simulated_p(new: Tallies, centre, cov_link, mu, total, d2, phi, dof, simula
     props = np.empty_like(drawn)
     for j in range(new.settings):
         runs, size = int(new.runs[j]), float(new.size[j])
-        props[:, j] = _draw_runs(new.kind, drawn[:, j], phis, runs, size / runs, rng).sum(axis=1) / size
+        props[:, j] = _draw_runs(new.kind, drawn[:, j], phis[:, j], runs, size / runs, rng).sum(axis=1) / size
     inverse = np.linalg.pinv(total)
     r = props - mu
     d2_sim = np.einsum("si,ij,sj->s", r, inverse, r)
     return float((1 + np.sum(d2_sim >= d2 * (1 - 1e-12))) / (simulations + 1))
-
-
-def _draw_setting(kind, mean, phis, runs, each, rng):
-    """One setting's total over its runs, for each simulation (rows)."""
-    s = len(mean)
-    if kind == "successes":
-        t = max(int(round(each)), 1)
-        extra = (phis > 1.0) & (t > 1)
-        total = rng.binomial(t * runs, np.clip(mean, 0.0, 1.0)).astype(float)
-        if np.any(extra):
-            rho = np.clip((phis[extra] - 1.0) / (t - 1), 1e-9, 0.999)
-            m = np.clip(mean[extra], 1e-12, 1 - 1e-12)[:, None]
-            a, b = m * (1 - rho[:, None]) / rho[:, None], (1 - m) * (1 - rho[:, None]) / rho[:, None]
-            p_runs = rng.beta(np.broadcast_to(a, (len(rho), runs)), np.broadcast_to(b, (len(rho), runs)))
-            total[extra] = rng.binomial(t, p_runs).sum(axis=1)
-        return total
-    lam = np.clip(mean, 0.0, None) * each
-    total = rng.poisson(lam * runs).astype(float)
-    extra = phis > 1.0
-    if np.any(extra):
-        size = np.clip(lam[extra] / (phis[extra] - 1.0), 1e-9, None)[:, None]
-        p_nb = size / (size + lam[extra][:, None])
-        total[extra] = rng.negative_binomial(np.broadcast_to(size, (len(size), runs)),
-                                             np.broadcast_to(p_nb, (len(size), runs))).sum(axis=1)
-    return total
 
 
 def tally_lack_of_fit(fit_result: Fit, tallies: Tallies):
-    """Pearson's chi-square of each setting's tally against the law, over phi: a
-    kepler.runs.LackOfFit (statistic per degree of freedom; df2 infinite when phi is 1)."""
+    """Pearson's chi-square of each setting's tally against the law, each setting's over its
+    dispersion: a kepler.runs.LackOfFit (statistic per degree of freedom; df2 infinite when the
+    dispersion is 1 and not estimated)."""
     from kepler.runs import LackOfFit
 
     _check(fit_result, tallies)
@@ -588,9 +657,11 @@ def tally_lack_of_fit(fit_result: Fit, tallies: Tallies):
     var = expected * (1.0 - mu) if tallies.kind == "successes" else expected
     if np.any(var <= 0):
         return None
-    chi2 = float(np.sum((tallies.total - expected) ** 2 / var))
     phi = fit_result.noise_variance if fit_result.noise_variance is not None else 1.0
+    psi = float((getattr(fit_result, "dispersion_design", None) or {}).get("psi") or 0.0)
+    D = np.maximum(phi + psi * tallies.mean_run, FLOOR) if tallies.kind == "counts" else phi
+    chi2 = float(np.sum((tallies.total - expected) ** 2 / (var * D)))  # each over its dispersion
     dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
-    statistic = chi2 / df1 / phi
+    statistic = chi2 / df1
     p = float(stats.chi2.sf(chi2, df1)) if math.isinf(dof) else float(stats.f.sf(statistic, df1, dof))
     return LackOfFit(statistic=statistic, df1=df1, df2=dof, p=p)

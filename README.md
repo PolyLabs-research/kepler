@@ -82,6 +82,25 @@ than it should. The benchmark (`benchmark/`) measured it: with 3 runs per settin
 time at the 1% level; with `kepler.runs`, 0.9% to 1.1% at every count from 1 to 20 runs
 (a registered run, 2000 questions per cell).
 
+Pooling takes the runs to scatter alike at every setting on the fit scale. Often they do not:
+constant absolute noise on a signal fitted in log space scatters more, on that scale, wherever
+the signal is small; shot noise goes as the square root of the signal; a constant percentage
+scatters more on the linear scale wherever the signal is large. `varying=True` lets a run's
+variance be a power of its setting's mean, fitted to the settings' own variance estimates:
+
+```python
+runs.scatter_trend()                                  # the power, and a test that it is 0
+f = kepler.fit_runs("exponential", runs, varying=True)
+kepler.heldout_test(f, new)                           # its p by simulating the whole procedure
+```
+
+The law's constants are the same as without it; their errors, the law's BIC and the tests use
+each setting's own variance. The benchmark measured it (a registered run): where the scatter
+grows toward the new settings, the pooled way made a true law fail its held-out test at the 1%
+level 43% to 78% of the time, and where it shrinks toward them next to never, with intervals
+that held the truth as little as 85% of the time; with `varying=True`, 0.6% to 1.8% in every
+situation, intervals at 93% to 96%, and no cost where the runs do scatter alike.
+
 When a run can go wild (a mis-set instrument, a crashed simulation that still printed a
 number), ask for robust summaries. Each setting's value is then a Huber location (runs within
 1.345 scales count fully, runs further out by less), with one scale shared by every setting and
@@ -135,14 +154,19 @@ kepler.lack_of_fit(f, t)
 Runs often vary more than chance alone (seeds that each have a rate of their own, batches of
 mixed quality). The dispersion is estimated from the runs against their own setting's pooled
 proportion, so it depends on no law, and scales the errors; yes/no runs cannot show it, and it is
-then 1. The held-out test's p comes from simulating the held-out tallies under the law, its
+then 1. For counts it may grow with the count, D(m) = phi + psi m for a run's expected count m:
+runs that each have a rate of their own give a variance with a term in the square of the mean,
+which one dispersion for every setting cannot follow (`fit_tally(..., growing=False)` keeps the
+one). The held-out test's p comes from simulating the procedure under the law, with its
 uncertainty and the dispersion's: the chi-square fails where few events are expected, as near a
 probability of 0 or 1.
 
-The benchmark measured it (a registered run): taken as plain values, counts made a true law fail
-its held-out test at the 1% level 12% to 18% of the time and proportions never let it fail; as
-tallies, 0.3% to 1.35% in every situation the dispersion model covers. Counts whose variance
-grows with the square of the mean are not modelled: there the tests run hot (7% to 12%).
+The benchmark measured it (two registered runs): taken as plain values, counts made a true law
+fail its held-out test at the 1% level 12% to 18% of the time and proportions never let it fail;
+as tallies, 0.2% to 1.9% in every situation. Counts whose variance grows with the square of the
+mean made a true law fail 7% to 11% of the time with one dispersion, and 1.1% to 1.9% with one
+that grows; Poisson counts pay a little for it (0.8% to 1.7%, where one dispersion gave 0.3% to
+0.9%).
 
 ### Comparing laws, and designing the experiment
 
