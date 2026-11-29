@@ -293,3 +293,54 @@ slope's standard error (7.6%) it does not touch the tests or the intervals, whic
 mark measured the mean, which was the wrong statistic for this estimator; it stays as written,
 and the run stays failed. Leaving the x errors out is biased by any measure: mean -2.0%, median
 -2.4%.
+
+## Counts and successes (kepler.tallies): three looks and a registered run, 2026-11-29: PASSED
+
+`kepler.tallies`: runs that give successes out of trials, or counts over an exposure, fitted by
+binomial or Poisson likelihood on each setting's totals, with a dispersion estimated from the
+runs against their own setting's pooled proportion (fixed at 1 for yes/no runs, which cannot
+show it). `tallies.py` scores it against today's way, each run's outcome taken as a value
+(kepler.runs), in six situations: yes/no runs, binomial batches with and without extra variation,
+and counts that are Poisson, have a constant dispersion, or have a variance growing with the
+square of the mean (which kepler.tallies does not model).
+
+**First look** (salt 31, 1000 questions per cell, `results/tallies-look.md`), held-out test by the
+chi-square: right for counts (0.7% to 1.8% at the 1% level, against 11% to 18% taken as values),
+wrong for probabilities: yes/no runs 8.8% at 20 runs per setting, batches 2% to 7%. The held-out
+settings lie where the probability is near 0 or 1, and few events are expected there. Change:
+the test's p by simulation, the predictions drawn with their uncertainty on the logit (log)
+scale and the runs drawn about them.
+
+**Second look** (salt 32, `results/tallies-look2.md`): yes/no 0.6% to 1.6%, batches 0.4% to 0.7%;
+with the dispersion estimated from few runs still up to 2.4% (batches with extra variation, 3
+runs). Two changes: the dispersion's own sampling distribution simulated from the fit settings'
+design (Pearson's estimate from runs that vary more than chance has a longer tail than a
+chi-square's), and each simulated draw scaling the predictions' covariance by its dispersion over
+the estimated one.
+
+**Third look** (salt 33, `results/tallies-look3.md`): over the 15 cells inside the model the true
+law failed at the 1% level 0.86% of the time on average and 1.4% at worst; the marks were written
+after it.
+
+**Registered run: PASSED** (salt 34, 2000 questions per cell, Kepler 1acd747 with a clean tree,
+`results/tallies-registered.md`), against `marks.toml` [tallies]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| tallies_reject_1_cell_max | 0.0135 | <= 0.02 | pass |
+| tallies_reject_1_mean | 0.0080 | 0.006 to 0.013 | pass |
+| tallies_reject_5_cell_max | 0.0545 | <= 0.075 | pass |
+| tallies_coverage_min | 0.9370 | >= 0.925 | pass |
+| values_counts_reject_1_min | 0.1496 | >= 0.05 | pass |
+
+A true law's held-out test at the 1% level, values / tallies, at the fewest runs of each:
+yes/no (20 runs) 0.0% / 0.7%; binomial batches (3) 0.0% / 0.3%; batches with extra variation (3)
+0.1% / 1.3%; Poisson counts (3) 12.1% / 0.7%; counts with constant extra variation (3) 13.1% /
+0.9%. Taken as values, proportions never let a true law fail and their constants' intervals held
+the truth only 86% to 90% of the time; counts let it fail twelve to eighteen times too often.
+
+Not modelled, and measured: counts whose variance grows with the square of the mean (each run
+with a rate of its own drawn about the law) make a true law fail 7.3% to 11.5% of the time at the
+1% level as tallies (35% to 41% as values). A variance that follows the mean, rather than one
+dispersion for every setting, is the next step for it, and the same step serves values whose
+scatter changes with x.
