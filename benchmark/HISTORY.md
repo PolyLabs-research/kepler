@@ -344,3 +344,29 @@ with a rate of its own drawn about the law) make a true law fail 7.3% to 11.5% o
 1% level as tallies (35% to 41% as values). A variance that follows the mean, rather than one
 dispersion for every setting, is the next step for it, and the same step serves values whose
 scatter changes with x.
+
+## Counts whose dispersion grows with the count: looks, 2026-11-29
+
+The limit the registered run above measured. `kepler.tallies` now lets the dispersion follow the
+count, D(m) = phi + psi m for a run's expected count m (psi = 0 is the one dispersion of before,
+psi > 0 a variance with a term in the square of the mean), fitted to each setting's own
+dispersion estimate. The law's constants stay the plain Poisson fit's; their covariance is a
+sandwich with each setting's D; at a held-out test the function is fitted again to the fit
+settings' runs and the new settings' runs together, and the test's p comes from simulating the
+whole procedure. `tallies.py` scores it ("tallies") beside the one dispersion of the registered
+run ("constant", `fit_tally(..., growing=False)`), with a wrong law (a straight line for the
+counts) beside the true one.
+
+**First look** (salt 35, 1000 questions per cell, Kepler 88f83a0, `results/growing-look.md`). A
+true law failing its held-out test at the 1% level, constant / growing, at 3, 5 and 10 runs:
+
+| Counts | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| Poisson | 0.5% / 1.8% | 0.6% / 1.5% | 0.4% / 1.4% |
+| constant extra variation | 1.3% / 1.1% | 1.3% / 0.7% | 1.0% / 0.9% |
+| variance growing with the square of the mean | 7.3% / 2.7% | 8.4% / 2.6% | 10.1% / 1.4% |
+
+Better where it was meant to be, but not at the level, and it costs Poisson counts what the
+registered method gave them (1.4% to 1.8% where they had 0.4% to 0.6%). Intervals hold the truth
+91% to 95% of the time (92% to 96% before). Successes are untouched (they keep one dispersion).
+No marks were written after this look.
