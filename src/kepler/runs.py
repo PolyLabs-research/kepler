@@ -438,8 +438,13 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
     return HeldoutTest(d2=d2, m=m, p=p, dof=error_dof, reference=reference, points=points)
 
 
-def heldout_test(fit_result: Fit, new: Runs) -> HeldoutTest:
-    """A law fitted by fit_runs against runs at settings it never saw."""
+def heldout_test(fit_result: Fit, new) -> HeldoutTest:
+    """A law fitted by fit_runs against runs at settings it never saw; or, given Tallies, a law
+    fitted by kepler.tallies.fit_tally against tallies at new settings."""
+    from kepler.tallies import Tallies, tally_heldout_test
+
+    if isinstance(new, Tallies):
+        return tally_heldout_test(fit_result, new)
     if fit_result.space != new.space:
         raise ValueError(f"the law was fitted in {fit_result.space} space and the runs are in {new.space}")
     if not fit_result.success:
@@ -468,9 +473,14 @@ class LackOfFit:
     p: float
 
 
-def lack_of_fit(fit_result: Fit, runs: Runs) -> Optional[LackOfFit]:
-    """The classical lack-of-fit test of a law fitted by fit_runs to these runs. None when it
-    cannot be made: no repeated runs, no more settings than constants, or a failed fit."""
+def lack_of_fit(fit_result: Fit, runs) -> Optional[LackOfFit]:
+    """The classical lack-of-fit test of a law fitted by fit_runs to these runs (or, given
+    Tallies, by fit_tally). None when it cannot be made: no repeated runs, no more settings than
+    constants, or a failed fit."""
+    from kepler.tallies import Tallies, tally_lack_of_fit
+
+    if isinstance(runs, Tallies):
+        return tally_lack_of_fit(fit_result, runs)
     variance = runs.variance
     df1 = runs.settings - fit_result.n_constants
     if variance is None or variance <= 0 or df1 <= 0 or not fit_result.success:

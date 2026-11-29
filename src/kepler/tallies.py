@@ -1,0 +1,279 @@
+"""
+tallies.py - Counts and successes from repeated runs: laws for rates and probabilities, with
+error bars that allow for runs varying more than chance alone, and tests that allow for how
+few runs there are.
+
+Two kinds of tally, one row per run:
+
+    successes   k successes out of t trials (t = 1, the default: a yes/no outcome); the law
+                gives the probability of a success at x (kepler.PROBABILITY_LAWS)
+    counts      c events over an exposure e (1 by default: a time, an area, a volume); the law
+                gives the rate at x
+
+    tallies = tally(x, y, kind="successes", trials=None)
+    f = fit_tally("logistic_p", tallies)      # binomial or Poisson maximum likelihood
+    heldout_test(f, new_tallies)              # predictions against settings it never saw
+    lack_of_fit(f, tallies)                   # the law against each setting's tally
+
+The model. Given the law, a run's successes are binomial (its counts Poisson), with the variance
+multiplied by a dispersion phi shared by every setting: runs that vary more than chance alone
+(seeds of a simulation each with a rate of its own, batches of a material) have phi > 1, and
+treating their tallies as plain binomial or Poisson makes every error bar too short.
+
+The dispersion. phi is estimated from the runs at each setting against their own setting's
+pooled proportion (rate): Pearson's chi-square on N - K degrees of freedom, the pure error of
+counts, so it depends on no law. Runs of a single trial carry no information about it (a yes/no
+outcome cannot vary more than chance, and independent yes/no runs add up to an exact binomial),
+and nor does a setting whose runs all came out alike (all successes, all failures, all zero
+counts). With no information phi is 1, the binomial or Poisson variance taken as exact, and the
+tests use the chi-square; with phi estimated they use F on its degrees of freedom, as
+kepler.runs does with a pooled variance.
+
+Fitting. The law is fitted by maximum likelihood to each setting's totals (successes out of
+trials, counts over exposure: sufficient for the binomial and the Poisson), with Kepler's
+binomial or Poisson likelihood. With phi estimated, the constants' covariance is multiplied by
+phi and the log-likelihood divided by it before BIC (quasi-likelihood), so that runs that vary
+more do not make every difference between laws look more decisive.
+
+The held-out test. At new settings the law predicts the probabilities (rates) mu, with a
+covariance C on that scale (the delta method from the logit or log scale). The new settings'
+proportions (k / t, or c / e) differ from the predictions by r; under the law r has covariance
+C + phi diag(mu (1 - mu) / t) (phi mu / e for counts), the variances taken at the predictions,
+so that a tally of zero needs no special case and everything but the new tallies is fixed
+before they are measured. d^2 = r^T (C + phi D)^-1 r against chi-square(m), or d^2 / m against
+F(m, nu) when phi was estimated on nu degrees of freedom. A law that predicts a rate below zero,
+or a probability outside 0 to 1, where tallies were measured has failed: p = 0.
+
+What this does not handle. The tests use the normal approximation to the binomial and the
+Poisson; with few expected events at a setting (t mu or t (1 - mu) below about five) they are
+approximate, and benchmark/tallies.py measures how far. The dispersion is one number for every
+setting, so the variance is taken to grow in proportion to the mean (clumped events, batches of
+mixed quality). Where it grows faster, as when each run has a rate of its own drawn about the
+law (a negative binomial of fixed shape: variance mu + mu^2 / k), phi from settings with low
+rates is too small for settings with high ones; benchmark/tallies.py measures that too.
+"""
+from __future__ import annotations
+
+import dataclasses
+import math
+from dataclasses import dataclass
+from typing import Optional, Sequence
+
+import numpy as np
+from scipy import stats
+
+from kepler.fitting import Fit, Skeleton, fit, information, predict_covariance
+
+KINDS = ("successes", "counts")
+
+
+@dataclass(frozen=True)
+class Tallies:
+    """Runs grouped by setting: each setting's total (successes, or counts), its size (trials,
+    or exposure), its number of runs, and the Pearson chi-square of its runs about its own
+    pooled proportion where that tells anything about the dispersion (`informative`)."""
+
+    kind: str
+    x: np.ndarray
+    runs: np.ndarray
+    total: np.ndarray
+    size: np.ndarray
+    pearson: np.ndarray
+    informative: np.ndarray
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise ValueError(f"kind must be one of {KINDS} (got {self.kind!r})")
+        lengths = {len(self.x), len(self.runs), len(self.total), len(self.size), len(self.pearson),
+                   len(self.informative)}
+        if len(lengths) != 1 or len(self.x) == 0:
+            raise ValueError("every field needs one value per setting, and there must be one")
+        if np.any(self.size <= 0) or np.any(self.total < 0):
+            raise ValueError("sizes must be positive and totals not negative")
+        if self.kind == "successes" and np.any(self.total > self.size):
+            raise ValueError("a setting cannot have more successes than trials")
+
+    @classmethod
+    def from_summaries(cls, kind: str, x, runs, total, size, pearson, informative) -> "Tallies":
+        order = np.argsort(np.asarray(x, dtype=np.float64), kind="stable")
+        pick = lambda v, t: np.asarray(v, dtype=t)[order]  # noqa: E731
+        return cls(kind, pick(x, np.float64), pick(runs, np.int64), pick(total, np.float64),
+                   pick(size, np.float64), pick(pearson, np.float64), pick(informative, bool))
+
+    @property
+    def settings(self) -> int:
+        return len(self.x)
+
+    @property
+    def proportion(self) -> np.ndarray:
+        """Each setting's pooled proportion of successes, or rate of counts."""
+        return self.total / self.size
+
+    @property
+    def dof(self) -> int:
+        """Degrees of freedom of the dispersion: runs beyond the first at informative settings."""
+        return int(np.sum((self.runs - 1)[self.informative]))
+
+    @property
+    def dispersion(self) -> Optional[float]:
+        """phi from the runs (module docstring), or None when they tell nothing about it."""
+        if self.dof == 0:
+            return None
+        return float(np.sum(self.pearson[self.informative]) / self.dof)
+
+    @property
+    def error_dof(self) -> float:
+        """The degrees of freedom of the error the tests use: the dispersion's, or infinite
+        (the chi-square) when phi is fixed at 1."""
+        return float(self.dof) if self.dispersion is not None else math.inf
+
+    def to_dict(self) -> dict:
+        return {"kind": self.kind, "x": self.x.tolist(), "runs": self.runs.tolist(),
+                "total": self.total.tolist(), "size": self.size.tolist(),
+                "dispersion": self.dispersion, "dof": self.dof}
+
+
+def _pearson(kind: str, values: np.ndarray, sizes: np.ndarray):
+    """(chi-square, informative) of one setting's runs about its pooled proportion (rate)."""
+    if len(values) < 2:
+        return 0.0, False
+    p = float(np.sum(values) / np.sum(sizes))
+    if kind == "successes":
+        if not 0.0 < p < 1.0 or np.all(sizes == 1):
+            return 0.0, False
+        expected = sizes * p
+        return float(np.sum((values - expected) ** 2 / (expected * (1.0 - p)))), True
+    if p <= 0.0:
+        return 0.0, False
+    expected = sizes * p
+    return float(np.sum((values - expected) ** 2 / expected)), True
+
+
+def tally(x: Sequence[float], y: Sequence[float], kind: str = "successes", *,
+          trials: Optional[Sequence[float]] = None,
+          exposure: Optional[Sequence[float]] = None) -> Tallies:
+    """Tallies from one row per run: `x` the setting, `y` the run's successes (out of `trials`,
+    1 by default) or counts (over `exposure`, 1 by default). Rows with the same x are runs at
+    one setting."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS} (got {kind!r})")
+    xs = np.asarray(x, dtype=np.float64).ravel()
+    ys = np.asarray(y, dtype=np.float64).ravel()
+    if len(xs) != len(ys) or len(xs) == 0:
+        raise ValueError("x and y need one value per run, and there must be one")
+    other = trials if kind == "successes" else exposure
+    if kind == "successes" and exposure is not None or kind == "counts" and trials is not None:
+        raise ValueError("trials go with successes, exposure with counts")
+    sizes = np.ones_like(ys) if other is None else np.broadcast_to(
+        np.asarray(other, dtype=np.float64), ys.shape).astype(np.float64)
+    if not (np.all(np.isfinite(xs)) and np.all(np.isfinite(ys)) and np.all(np.isfinite(sizes))):
+        raise ValueError("x, y and the trials or exposure must be finite")
+    if np.any(sizes <= 0) or np.any(ys < 0):
+        raise ValueError("trials and exposure must be positive, and tallies not negative")
+    if kind == "successes" and np.any(ys > sizes):
+        raise ValueError("a run cannot have more successes than trials")
+    settings, index, runs = np.unique(xs, return_inverse=True, return_counts=True)
+    total = np.bincount(index, weights=ys)
+    size = np.bincount(index, weights=sizes)
+    pearson, informative = [], []
+    for j in range(len(settings)):
+        chi2, informs = _pearson(kind, ys[index == j], sizes[index == j])
+        pearson.append(chi2)
+        informative.append(informs)
+    return Tallies(kind, settings, runs.astype(np.int64), total, size, np.array(pearson),
+                   np.array(informative, dtype=bool))
+
+
+def fit_tally(skeleton: Skeleton, tallies: Tallies, *, p0: Optional[Sequence[float]] = None,
+              max_nfev: int = 2000) -> Fit:
+    """A law for the probability (rate) fitted by maximum likelihood to each setting's totals,
+    with the dispersion from the runs (module docstring). The Fit carries `noise_variance` =
+    phi and `noise_unit` = "dispersion" when phi was estimated, and `error_dof` its degrees of
+    freedom (infinite when phi is 1)."""
+    if tallies.kind == "successes":
+        result = fit(skeleton, tallies.x, tallies.total, likelihood="binomial", trials=tallies.size,
+                     p0=p0, max_nfev=max_nfev)
+    else:
+        result = fit(skeleton, tallies.x, tallies.total, likelihood="poisson", exposure=tallies.size,
+                     p0=p0, max_nfev=max_nfev)
+    phi = tallies.dispersion
+    if phi is None or not result.success:
+        return dataclasses.replace(result, noise_variance=1.0, error_dof=math.inf,
+                                   noise_unit="dispersion")
+    phi = max(phi, 1e-12)
+    neg2 = result.neg2loglik / phi
+    bic, aicc = information(neg2, result.n_obs, result.n_fitted)
+    return dataclasses.replace(
+        result,
+        covariance=result.covariance * phi,
+        stderr=tuple(float(e * math.sqrt(phi)) for e in result.stderr),
+        neg2loglik=neg2, bic=bic, aicc=aicc,
+        noise_variance=phi, error_dof=float(tallies.dof), noise_unit="dispersion",
+    )
+
+
+def _response(fit_result: Fit, x) -> tuple:
+    """(mu, its covariance) on the probability (rate) scale, from the link scale."""
+    centre, cov = predict_covariance(fit_result, x)
+    if fit_result.likelihood == "binomial":
+        mu = 1.0 / (1.0 + np.exp(-centre))
+        slope = mu * (1.0 - mu)
+    else:
+        mu = np.exp(centre)
+        slope = mu
+    return mu, cov * np.outer(slope, slope)
+
+
+def _check(fit_result: Fit, tallies: Tallies) -> None:
+    expected = {"successes": "binomial", "counts": "poisson"}[tallies.kind]
+    if fit_result.likelihood != expected:
+        raise ValueError(f"these tallies are {tallies.kind}, and the law was fitted with a "
+                         f"{fit_result.likelihood} likelihood")
+
+
+def tally_heldout_test(fit_result: Fit, new: Tallies):
+    """The law's predicted probabilities (rates) against new settings' tallies (module
+    docstring): a kepler.runs.HeldoutTest."""
+    from kepler.runs import HeldoutTest, heldout_statistic
+
+    _check(fit_result, new)
+    if not fit_result.success:
+        return HeldoutTest(None, new.settings, None, fit_result.error_dof, "-",
+                           note=f"the fit failed: {fit_result.message}")
+    mu, cov = _response(fit_result, new.x)
+    impossible = ~np.isfinite(mu) | (mu < 0) | ((mu > 1) if new.kind == "successes" else False)
+    if np.any(impossible):
+        where = ", ".join(f"{v:g}" for v in new.x[impossible])
+        what = "a probability outside 0 to 1" if new.kind == "successes" else "a rate below zero"
+        return HeldoutTest(math.inf, new.settings, 0.0, fit_result.error_dof, "impossible",
+                           note=f"the law predicts {what} at x = {where}")
+    phi = fit_result.noise_variance if fit_result.noise_variance is not None else 1.0
+    if new.kind == "successes":
+        own = phi * mu * (1.0 - mu) / new.size
+    else:
+        own = phi * mu / new.size
+    dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
+    return heldout_statistic(mu, cov, new.proportion, np.ones(new.settings), None, dof, x=new.x,
+                             variances=own)
+
+
+def tally_lack_of_fit(fit_result: Fit, tallies: Tallies):
+    """Pearson's chi-square of each setting's tally against the law, over phi: a
+    kepler.runs.LackOfFit (statistic per degree of freedom; df2 infinite when phi is 1)."""
+    from kepler.runs import LackOfFit
+
+    _check(fit_result, tallies)
+    df1 = tallies.settings - fit_result.n_constants
+    if df1 <= 0 or not fit_result.success:
+        return None
+    mu, _ = _response(fit_result, tallies.x)
+    expected = tallies.size * mu
+    var = expected * (1.0 - mu) if tallies.kind == "successes" else expected
+    if np.any(var <= 0):
+        return None
+    chi2 = float(np.sum((tallies.total - expected) ** 2 / var))
+    phi = fit_result.noise_variance if fit_result.noise_variance is not None else 1.0
+    dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
+    statistic = chi2 / df1 / phi
+    p = float(stats.chi2.sf(chi2, df1)) if math.isinf(dof) else float(stats.f.sf(statistic, df1, dof))
+    return LackOfFit(statistic=statistic, df1=df1, df2=dof, p=p)
