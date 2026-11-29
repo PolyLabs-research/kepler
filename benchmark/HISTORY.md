@@ -345,7 +345,7 @@ with a rate of its own drawn about the law) make a true law fail 7.3% to 11.5% o
 dispersion for every setting, is the next step for it, and the same step serves values whose
 scatter changes with x.
 
-## Counts whose dispersion grows with the count: looks, 2026-11-29
+## Counts whose dispersion grows with the count: two looks and a registered run, 2026-11-29: PASSED
 
 The limit the registered run above measured. `kepler.tallies` now lets the dispersion follow the
 count, D(m) = phi + psi m for a run's expected count m (psi = 0 is the one dispersion of before,
@@ -410,6 +410,34 @@ the truth 92% to 95% of the time. The wrong law (a straight line, off by a tenth
 setting) is rejected about as rarely by both ways for Poisson counts (1% to 16%); for growing
 counts the constant way's 8% to 12% was its false rejections, not power. The marks for a
 registered run were written after this look (`marks.toml` [tallies_growing]).
+
+**Registered run: PASSED** (salt 37, 2000 questions per cell, Kepler 5f2cfd5 with a clean tree,
+`results/growing-registered.md`), against `marks.toml` [tallies_growing]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| reject_1_cell_max | 0.0190 | <= 0.03 | pass |
+| reject_1_mean | 0.0106 | 0.008 to 0.016 | pass |
+| growing_reject_1_mean | 0.0147 | <= 0.025 | pass |
+| growing_constant_over_tallies | 5.8068 | >= 3.0 | pass |
+| one_dispersion_reject_1_mean | 0.0113 | <= 0.016 | pass |
+| reject_5_cell_max | 0.0770 | <= 0.09 | pass |
+| coverage_min | 0.9340 | >= 0.905 | pass |
+
+A true law's held-out test at the 1% level, constant / growing, at 3, 5 and 10 runs: Poisson
+counts 0.9%, 0.3%, 0.7% / 1.7%, 0.8%, 1.3%; counts with one dispersion 0.9%, 1.1%, 0.9% / 0.9%,
+1.3%, 0.7%; counts whose variance grows with the square of the mean 7.0%, 7.5%, 11.0% / 1.9%,
+1.1%, 1.3%. Each constant's 95% interval holds the truth at least 93.4% of the time in every
+cell. Growing counts came out nearer the level than in the second look, which was of the same
+method (1.5% on average against 2.0%); the two together put them at 1.6%, which is what to
+expect.
+
+What it costs: Poisson counts, which the one dispersion tested a little below the level (0.6%
+on average), are tested a little above it (1.3%). What it does not buy: power in this design.
+The wrong law, a straight line, is rejected 1% to 18% of the time for Poisson counts by either
+way, and for growing counts less often than the true law is (0.2% to 1.1%): a line that
+overshoots by a tenth sits better with counts that are skewed upward than the truth does. Three
+runs of counts that scatter like these cannot tell the two laws apart.
 
 ## Scatter that changes with x (kepler.runs, varying=True): a look and a registered run, 2026-11-29: PASSED
 

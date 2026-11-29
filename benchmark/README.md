@@ -20,6 +20,7 @@ python benchmark/calibration.py --salt 1 --replicates 1000 --out benchmark/resul
 python benchmark/robust.py --salt 11 --replicates 1000 --out benchmark/results/robust-look
 python benchmark/xerrors.py --salt 21 --replicates 1000 --out benchmark/results/xerrors-look
 python benchmark/tallies.py --salt 31 --replicates 1000 --out benchmark/results/tallies-look
+python benchmark/scatter.py --salt 41 --replicates 1000 --out benchmark/results/scatter-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
@@ -60,6 +61,17 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
 - Counts taken as plain values make a true law fail its held-out test at the 1% level 12% to
   18% of the time, and proportions never; as tallies (`kepler.tallies`, its p by simulation)
   0.3% to 1.35% (a registered run).
+- Counts whose variance grows with the square of the mean (each run with a rate of its own)
+  make a true law fail 7% to 11% of the time with one dispersion for every setting; with a
+  dispersion that grows with the count, 1.1% to 1.9%, and 0.2% to 1.9% over all eighteen
+  situations of counts and successes (a registered run). Poisson counts pay a little for the
+  second number: 0.8% to 1.7%, against 0.3% to 0.9%.
+- Runs that do not scatter alike at every setting on the fit scale (absolute noise fitted in
+  log space, shot noise, a constant percentage on the linear scale) make a true law fail its
+  held-out test at the 1% level 43% to 78% of the time where the scatter grows toward the new
+  settings, and next to never where it shrinks; with a variance that follows the setting's
+  mean (`fit_runs(..., varying=True)`) 0.6% to 1.8%, intervals at 93% to 96%, and nothing lost
+  where the runs do scatter alike (a registered run).
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the
