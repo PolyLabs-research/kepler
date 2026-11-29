@@ -72,8 +72,8 @@ scatters more, on that scale, wherever the signal is small; shot noise scatters 
 root of the signal; a constant percentage scatters more on the linear scale wherever the signal
 is large. Pooling then gives the quiet settings error bars that are too long and the noisy ones
 error bars that are too short, and a true law fails its held-out test at whichever end the new
-settings lie (benchmark/scatter.py: 43% to 75% of the time at the 1% level where they lie at the
-noisy end, never where they lie at the quiet one). `Runs.homogeneity` tests for it;
+settings lie (benchmark/scatter.py: 44% to 76% of the time at the 1% level where they lie at the
+noisy end, next to never where they lie at the quiet one). `Runs.homogeneity` tests for it;
 `fit_runs(..., varying=True)` allows for it:
 
     log v_i = a + b (z_i - zbar),    z_i = the log of setting i's mean on y's scale

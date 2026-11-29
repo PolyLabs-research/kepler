@@ -138,6 +138,7 @@ def judge(result: dict, marks: dict) -> dict:
     v5 = [c["varying"]["reject_5"] for c in cells]
     cover = [v for c in cells for v in c["varying"]["coverage"].values()]
     falling = [c["pooled"]["reject_1"] for c in cells if c["situation"] in ("absolute, falling", "relative, linear")]
+    shrinking = [c["pooled"]["reject_1"] for c in cells if c["situation"] in ("absolute, rising", "shot noise")]
     checks = {
         "varying_reject_1_cell_max": (max(v1), "<=", marks["varying_reject_1_cell_max"]),
         "varying_reject_1_mean": (float(np.mean(v1)), "in", [marks["varying_reject_1_mean_low"],
@@ -145,6 +146,7 @@ def judge(result: dict, marks: dict) -> dict:
         "varying_reject_5_cell_max": (max(v5), "<=", marks["varying_reject_5_cell_max"]),
         "varying_coverage_min": (min(cover), ">=", marks["varying_coverage_min"]),
         "pooled_growing_reject_1_min": (float(np.mean(falling)), ">=", marks["pooled_growing_reject_1_min"]),
+        "pooled_shrinking_reject_1_max": (float(np.mean(shrinking)), "<=", marks["pooled_shrinking_reject_1_max"]),
     }
     out = {}
     for name, (value, op, mark) in checks.items():

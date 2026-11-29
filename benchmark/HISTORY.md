@@ -411,3 +411,39 @@ setting) is rejected about as rarely by both ways for Poisson counts (1% to 16%)
 counts the constant way's 8% to 12% was its false rejections, not power. The marks for a
 registered run were written after this look (`marks.toml` [tallies_growing]).
 
+## Scatter that changes with x (kepler.runs, varying=True): a look, 2026-11-29
+
+The other limit: `kepler.runs` pooled one variance over every setting on the fit scale.
+`scatter.py` draws data from a known law whose runs do not scatter alike at every setting, in
+five situations at 3, 5 and 10 runs per setting (a control with the same scatter everywhere;
+constant absolute noise on a rising and on a falling signal, fitted in log space; shot noise;
+a constant percentage fitted on the linear scale), and scores the pooled way beside
+`fit_runs(..., varying=True)`: a run's variance a power of its setting's mean, fitted to the
+settings' own variance estimates, the law's constants unchanged, their covariance a sandwich,
+the held-out test's p from simulating the whole procedure.
+
+The method was tried first as a prototype outside the package on scratch streams (901 to 903),
+in two forms: the constants from the count-weighted fit, or from a fit weighted by the fitted
+variances. Both tested a true law at the level; the count-weighted one's intervals held the
+truth more often (92% to 97% against 90% to 95%) and the other rejected a wrong law a little
+more often (24% against 15% in the one situation where either had less than full power). The
+count-weighted one went in.
+
+**First look** (salt 41, 1000 questions per cell, Kepler 30d9501, `results/scatter-look.md`). A
+true law failing its held-out test at the 1% level, pooled / varying:
+
+| Scatter on the fit scale | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| the same everywhere (the control) | 1.4% / 1.3% | 1.1% / 1.2% | 0.7% / 0.7% |
+| absolute noise, signal rising: shrinks toward the new settings | 0.0% / 0.9% | 0.0% / 0.6% | 0.0% / 1.6% |
+| absolute noise, signal falling: grows toward them | 66.6% / 1.1% | 73.6% / 0.9% | 75.8% / 0.7% |
+| shot noise: shrinks | 0.1% / 1.1% | 0.0% / 0.8% | 0.0% / 1.4% |
+| a constant percentage on the linear scale: grows | 44.2% / 1.3% | 47.6% / 1.2% | 52.1% / 0.9% |
+
+Varying over the 15 cells: 1.05% on average and 1.6% at worst at the 1% level, 4.9% and 6.3% at
+the 5% level; each constant's 95% interval holds the truth 93.8% to 97.7% of the time (pooled:
+down to 84.0%). In the control it costs nothing: the same false rejections and the same power
+against the wrong law (1.7%, 1.3%, 2.3% against 1.5%, 1.2%, 3.3%). Where the pooled way never
+let a true law fail, both ways reject the wrong law every time. The marks for a registered run
+were written after this look (`marks.toml` [scatter]).
+

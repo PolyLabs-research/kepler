@@ -169,3 +169,27 @@ reject_5_cell_max = 0.09
 # (the look's worst: 91.9%, growing counts with 3 runs).
 coverage_min = 0.905
 
+[scatter]
+# benchmark/scatter.py, registered run: salt 42 (no run has used it), 2000 questions per cell,
+# the 15 cells of the look (salt 41, results/scatter-look.md). Written 2026-11-29 after that
+# look, the only one, and before the registered run. "varying" is fit_runs(..., varying=True)
+# as it is at the commit of these marks; "pooled" is kepler.runs without it.
+#
+# Varying, a true law's held-out test: at the 1% level at most 2% in every cell (the look's
+# worst: 1.6%) and between 0.7% and 1.3% averaged over the 15 cells (the look: 1.05%); at the
+# 5% level at most 7.5% in every cell (the look's worst: 6.3%).
+varying_reject_1_cell_max = 0.02
+varying_reject_1_mean_low = 0.007
+varying_reject_1_mean_high = 0.013
+varying_reject_5_cell_max = 0.075
+# Varying: each constant's 95% interval holds the true value at least 92.5% of the time in every
+# cell (the look's worst: 93.8%).
+varying_coverage_min = 0.925
+# The claims about the pooled way. Where the scatter grows toward the new settings ("absolute,
+# falling" and "relative, linear", six cells) a true law fails at the 1% level at least a
+# quarter of the time on average (the look: 60%). Where it shrinks toward them ("absolute,
+# rising" and "shot noise", six cells) a true law fails at most 0.3% of the time on average
+# (the look: 0.02%): a test that cannot fail a true law has error bars too long to fail much.
+pooled_growing_reject_1_min = 0.25
+pooled_shrinking_reject_1_max = 0.003
+
