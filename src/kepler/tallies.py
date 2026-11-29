@@ -304,10 +304,12 @@ def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
 
 
 def covariance_parts(fit_result: Fit, x) -> Optional[np.ndarray]:
-    """For a law fitted by fit_tally to counts whose dispersion may grow: H, one row per fit
-    setting and one column per x, such that the covariance of the law's predictions at x on the
-    log scale is sum_i D_i H_i^T H_i for any dispersions D_i at the fit settings. The held-out
-    test needs it to recompute that covariance in each simulated world. None for other fits."""
+    """For a law whose fit records how its constants move with each setting (fit_tally for
+    counts whose dispersion may grow; kepler.runs.fit_runs with varying=True): H, one row per
+    fit setting and one column per x, such that the covariance of the law's predictions at x on
+    the fit's scale is sum_i w_i H_i^T H_i, for any dispersions D_i = w_i at the fit settings
+    (counts) or any variances of their means w_i = v_i / n_i (values). The held-out test needs
+    it to recompute that covariance in each simulated world. None for other fits."""
     design = getattr(fit_result, "dispersion_design", None) or {}
     if "influence" not in design:
         return None

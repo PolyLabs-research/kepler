@@ -230,3 +230,84 @@ def test_robust_runs_count_huber_scale_at_its_efficiency():
     plain, robust = summarise(x, y), summarise(x, y, robust=True)
     assert plain.error_dof == 15 and robust.error_dof == pytest.approx(15 * huber_scale_efficiency())
     assert fit_runs("linear", robust).error_dof == pytest.approx(robust.error_dof)
+
+
+# --- scatter that follows the mean (fit_runs(..., varying=True)) ---------------------------
+
+def _floor(rng, x, noise=1.2):
+    """A decaying signal with constant absolute noise: on the log scale it scatters more as it sinks."""
+    return 100.0 * np.exp(-0.05 * x) + noise * rng.standard_normal(len(x))
+
+
+def test_varying_scatter_keeps_the_constants_and_finds_the_power():
+    rng = np.random.default_rng(31)
+    x = np.repeat([8.0, 10, 12, 16, 20, 24, 32, 40, 48], 200)
+    runs = summarise(x, _floor(rng, x), space="log")
+    pooled, varying = fit_runs("exponential", runs), fit_runs("exponential", runs, varying=True)
+    assert varying.params == pytest.approx(pooled.params)
+    design = varying.dispersion_design
+    assert design["kind"] == "values" and design["follows_mean"]
+    assert design["b"] == pytest.approx(-2.0, abs=0.15)  # constant absolute noise, in log space
+    assert varying.error("b") > pooled.error("b")  # the far settings are the noisy ones
+    assert varying.error_dof < pooled.error_dof and varying.bic != pooled.bic
+    # runs that scatter alike everywhere give b near 0 and the pooled errors back
+    alike = summarise(x, 27.0 * x ** 0.35 * np.exp(0.2 * rng.standard_normal(len(x))), space="log")
+    one, two = fit_runs("power", alike), fit_runs("power", alike, varying=True)
+    assert abs(two.dispersion_design["b"]) < 0.3
+    assert two.stderr == pytest.approx(one.stderr, rel=0.05)
+
+
+def test_varying_scatter_makes_the_heldout_test_honest_where_the_scatter_grows():
+    """New settings where the signal has sunk toward the noise: with one variance for every
+    setting a true law fails at the 5% level most of the time; with a variance that follows
+    the mean, about 5% of the time."""
+    rng = np.random.default_rng(32)
+    fit_at, new_at = np.repeat([8.0, 10, 12, 16, 20, 24, 32], 4), np.repeat([40.0, 48, 56], 4)
+    pooled = varying = 0
+    trials = 200
+    for _ in range(trials):
+        runs = summarise(fit_at, _floor(rng, fit_at), space="log")
+        new = summarise(new_at, _floor(rng, new_at), space="log")
+        pooled += heldout_test(fit_runs("exponential", runs), new).p < 0.05
+        varying += heldout_test(fit_runs("exponential", runs, varying=True), new, simulations=1000).p < 0.05
+    assert pooled / trials > 0.5
+    assert 0.01 <= varying / trials <= 0.10
+
+
+def test_the_varying_test_from_recorded_numbers_is_the_same_test():
+    from kepler import covariance_parts, predict_covariance, varying_heldout_statistic
+
+    rng = np.random.default_rng(33)
+    fit_at, new_at = np.repeat([8.0, 10, 12, 16, 20, 24, 32], 5), np.repeat([40.0, 48, 56], 5)
+    runs = summarise(fit_at, _floor(rng, fit_at), space="log")
+    new = summarise(new_at, _floor(rng, new_at), space="log")
+    f = fit_runs("exponential", runs, varying=True)
+    direct = heldout_test(f, new)
+    assert direct.reference.startswith("simulated") and 0 < direct.p <= 1
+    assert heldout_test(f, new).p == direct.p  # the simulation is seeded by the numbers tested
+    centre, _ = predict_covariance(f, new.x)
+    parts = covariance_parts(f, new.x)
+    assert parts.shape == (7, 3)
+    again = varying_heldout_statistic(centre, parts, new, f.dispersion_design)
+    assert again.d2 == pytest.approx(direct.d2) and again.p == direct.p
+    two = new.subset([True, False, True])  # two of the three predicted settings came back
+    some = varying_heldout_statistic(centre[[0, 2]], parts[:, [0, 2]], two, f.dispersion_design)
+    assert some.p == heldout_test(f, two).p and some.m == 2
+    assert 0 < heldout_test(f, new, simulations=0).p <= 1  # the F approximation, for a quick look
+    fitted = lack_of_fit(f, runs)
+    assert 0 < fitted.p <= 1 and fitted.df1 == 5 and lack_of_fit(f, runs).p == fitted.p
+
+
+def test_varying_scatter_falls_back_to_one_variance_where_it_must():
+    rng = np.random.default_rng(34)
+    x = np.repeat([1.0, 2, 3, 4, 5], 4)
+    across = summarise(x, (x - 3.0) + 0.3 * rng.standard_normal(len(x)))  # means on both sides of 0
+    f = fit_runs("linear", across, varying=True)
+    assert not f.dispersion_design["follows_mean"] and f.dispersion_design["b"] == 0.0
+    new = summarise(np.repeat([6.0, 7], 4), np.repeat([3.0, 4], 4) + 0.3 * rng.standard_normal(8))
+    assert 0 < heldout_test(f, new).p <= 1
+    with pytest.raises(ValueError, match="plain means"):
+        fit_runs("linear", summarise(x, x + rng.standard_normal(len(x)), robust=True), varying=True)
+    single = summarise([1.0, 2, 3, 4], [2.0, 4.1, 5.9, 8.2])  # no repeated runs: nothing to follow
+    assert fit_runs("linear", single, varying=True).dispersion_design is None
+
