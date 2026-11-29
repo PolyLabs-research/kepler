@@ -411,7 +411,7 @@ setting) is rejected about as rarely by both ways for Poisson counts (1% to 16%)
 counts the constant way's 8% to 12% was its false rejections, not power. The marks for a
 registered run were written after this look (`marks.toml` [tallies_growing]).
 
-## Scatter that changes with x (kepler.runs, varying=True): a look, 2026-11-29
+## Scatter that changes with x (kepler.runs, varying=True): a look and a registered run, 2026-11-29: PASSED
 
 The other limit: `kepler.runs` pooled one variance over every setting on the fit scale.
 `scatter.py` draws data from a known law whose runs do not scatter alike at every setting, in
@@ -446,4 +446,32 @@ down to 84.0%). In the control it costs nothing: the same false rejections and t
 against the wrong law (1.7%, 1.3%, 2.3% against 1.5%, 1.2%, 3.3%). Where the pooled way never
 let a true law fail, both ways reject the wrong law every time. The marks for a registered run
 were written after this look (`marks.toml` [scatter]).
+
+**Registered run: PASSED** (salt 42, 2000 questions per cell, Kepler 5545264 with a clean tree,
+`results/scatter-registered.md`), against `marks.toml` [scatter]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| varying_reject_1_cell_max | 0.0176 | <= 0.02 | pass |
+| varying_reject_1_mean | 0.0116 | 0.007 to 0.013 | pass |
+| varying_reject_5_cell_max | 0.0673 | <= 0.075 | pass |
+| varying_coverage_min | 0.9315 | >= 0.925 | pass |
+| pooled_growing_reject_1_min | 0.6148 | >= 0.25 | pass |
+| pooled_shrinking_reject_1_max | 0.0005 | <= 0.003 | pass |
+
+A true law's held-out test at the 1% level, pooled / varying, at 3, 5 and 10 runs: the control
+1.1% / 1.1% at each; absolute noise on a rising signal 0.1%, 0.0%, 0.1% / 1.2%, 1.3%, 1.1%; on a
+falling signal 70%, 74%, 78% / 1.3%, 1.1%, 0.6%; shot noise 0.2%, 0.1%, 0.0% / 1.3%, 0.9%, 1.8%; a
+constant percentage on the linear scale 43%, 51%, 52% / 1.3%, 1.1%, 1.3%. Each constant's 95%
+interval holds the truth 93.1% to 96.0% of the time with varying, 84.5% to 94.4% pooled. In the
+control the wrong law is rejected as often either way (1.1%, 1.7%, 3.1% against 1.1%, 1.8%,
+3.4%).
+
+Not in the marks, and measured: where the pooled way rejected a wrong law 47% to 73% of the time
+(a constant percentage on the linear scale) varying rejects it 3% to 15% of the time. The pooled
+figure is not power: it rejected the true law there 43% to 52% of the time. The honest test has
+little power in that situation at these numbers of runs.
+
+The run was made from a second checkout of the marks' commit, so that work could go on in the
+first; the count run above was made the same way.
 
