@@ -61,7 +61,7 @@ def test_heldout_tallies_judge_a_law_and_a_zero_needs_no_special_case():
     f = fit_tally("power", t)
     new = tally([0.5, 0.5, 0.5], [0, 0, 0], "counts")
     test = heldout_test(f, new)
-    assert test.tested and test.reference.startswith("F(") and test.p > 0.01
+    assert test.tested and test.reference.startswith("simulated") and test.p > 0.01
     assert lack_of_fit(f, t) is not None
     # a straight line for the rate goes below zero before x = 0: there it has failed
     line = fit_tally("linear", tally(x, 0.5 * x - 0.8 + 0.0 * rng.random(len(x)), "counts"))
@@ -92,3 +92,21 @@ def test_ignoring_extra_variation_rejects_a_true_law_too_often():
         forced += heldout_test(fit_tally("power", blind), new).p < 0.05
     assert 0.02 <= estimated / trials <= 0.09
     assert forced / trials > 0.25
+
+
+def test_the_simulated_reference_holds_where_few_events_are_expected():
+    """Twenty yes/no runs at settings where the probability is near 0 or 1: by the chi-square a
+    true law fails at the 5% level far more often than 5%; by simulation about 5% of the time."""
+    rng = np.random.default_rng(12)
+    fit_at, new_at = np.repeat([4.0, 6, 8, 10, 12, 14, 16], 20), np.repeat([3.0, 17, 19], 20)
+    p = lambda v: 1 / (1 + np.exp(-0.5 * (v - 10)))  # noqa: E731
+    simulated = normal = 0
+    trials = 300
+    for _ in range(trials):
+        t = tally(fit_at, (rng.random(len(fit_at)) < p(fit_at)).astype(float), "successes")
+        new = tally(new_at, (rng.random(len(new_at)) < p(new_at)).astype(float), "successes")
+        f = fit_tally("logistic_p", t)
+        simulated += heldout_test(f, new, simulations=2000).p < 0.05
+        normal += heldout_test(f, new, simulations=0).p < 0.05
+    assert simulated / trials <= 0.09
+    assert normal / trials > simulated / trials + 0.03

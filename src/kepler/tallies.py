@@ -40,13 +40,16 @@ covariance C on that scale (the delta method from the logit or log scale). The n
 proportions (k / t, or c / e) differ from the predictions by r; under the law r has covariance
 C + phi diag(mu (1 - mu) / t) (phi mu / e for counts), the variances taken at the predictions,
 so that a tally of zero needs no special case and everything but the new tallies is fixed
-before they are measured. d^2 = r^T (C + phi D)^-1 r against chi-square(m), or d^2 / m against
-F(m, nu) when phi was estimated on nu degrees of freedom. A law that predicts a rate below zero,
+before they are measured. d^2 = r^T (C + phi D)^-1 r. Its p is found by simulation: the law's
+predictions drawn with their uncertainty on the logit (log) scale, phi from its sampling
+distribution when estimated, and the runs at each new setting drawn about them (binomial or
+Poisson; beta-binomial or negative binomial when phi > 1). The chi-square (or F) is a poor
+guide where few events are expected, as at a probability near 0 or 1: there it made a true
+logistic law fail at the 1% level 9% of the time with 20 yes/no runs per setting. A law that predicts a rate below zero,
 or a probability outside 0 to 1, where tallies were measured has failed: p = 0.
 
-What this does not handle. The tests use the normal approximation to the binomial and the
-Poisson; with few expected events at a setting (t mu or t (1 - mu) below about five) they are
-approximate, and benchmark/tallies.py measures how far. The dispersion is one number for every
+What this does not handle. Lack of fit uses the normal approximation (Pearson's chi-square),
+which is approximate where few events are expected. The dispersion is one number for every
 setting, so the variance is taken to grow in proportion to the mean (clumped events, batches of
 mixed quality). Where it grows faster, as when each run has a rate of its own drawn about the
 law (a negative binomial of fixed shape: variance mu + mu^2 / k), phi from settings with low
@@ -231,9 +234,10 @@ def _check(fit_result: Fit, tallies: Tallies) -> None:
                          f"{fit_result.likelihood} likelihood")
 
 
-def tally_heldout_test(fit_result: Fit, new: Tallies):
+def tally_heldout_test(fit_result: Fit, new: Tallies, simulations: int = 4000):
     """The law's predicted probabilities (rates) against new settings' tallies (module
-    docstring): a kepler.runs.HeldoutTest."""
+    docstring): a kepler.runs.HeldoutTest. Its p comes from `simulations` draws of the tallies
+    under the law (0: from the chi-square or F, the normal approximation)."""
     from kepler.runs import HeldoutTest, heldout_statistic
 
     _check(fit_result, new)
@@ -253,8 +257,65 @@ def tally_heldout_test(fit_result: Fit, new: Tallies):
     else:
         own = phi * mu / new.size
     dof = fit_result.error_dof if fit_result.error_dof is not None else math.inf
-    return heldout_statistic(mu, cov, new.proportion, np.ones(new.settings), None, dof, x=new.x,
+    test = heldout_statistic(mu, cov, new.proportion, np.ones(new.settings), None, dof, x=new.x,
                              variances=own)
+    if not test.tested or simulations <= 0:
+        return test
+    p = _simulated_p(fit_result, new, mu, cov + np.diag(own), test.d2, phi, dof, simulations)
+    return dataclasses.replace(test, p=p, reference=f"simulated ({simulations})")
+
+
+def _simulated_p(fit_result: Fit, new: Tallies, mu, total, d2, phi, dof, simulations) -> float:
+    """The chance of a d^2 at least this large if the law is right, by simulation: the law's
+    predictions drawn with their uncertainty on the logit (log) scale, phi from its sampling
+    distribution when it was estimated, and each setting's runs drawn about them (binomial or
+    Poisson, beta-binomial or negative binomial with phi > 1). The normal approximation fails
+    where few events are expected, as at a probability near 0 or 1 (benchmark/tallies.py)."""
+    centre, cov_link = predict_covariance(fit_result, new.x)
+    seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
+    rng = np.random.default_rng(seed)
+    vals, vecs = np.linalg.eigh((cov_link + cov_link.T) / 2.0)
+    root = vecs * np.sqrt(np.clip(vals, 0.0, None))
+    eta = centre + rng.standard_normal((simulations, len(centre))) @ root.T
+    drawn = 1.0 / (1.0 + np.exp(-eta)) if new.kind == "successes" else np.exp(eta)
+    if math.isfinite(dof) and dof > 0:
+        phis = np.maximum(phi * dof / rng.chisquare(dof, simulations), 1.0)
+    else:
+        phis = np.ones(simulations)
+    props = np.empty_like(drawn)
+    for j in range(new.settings):
+        runs, size = int(new.runs[j]), float(new.size[j])
+        each = size / runs
+        props[:, j] = _draw_setting(new.kind, drawn[:, j], phis, runs, each, rng) / size
+    inverse = np.linalg.pinv(total)
+    r = props - mu
+    d2_sim = np.einsum("si,ij,sj->s", r, inverse, r)
+    return float((1 + np.sum(d2_sim >= d2 * (1 - 1e-12))) / (simulations + 1))
+
+
+def _draw_setting(kind, mean, phis, runs, each, rng):
+    """One setting's total over its runs, for each simulation (rows)."""
+    s = len(mean)
+    if kind == "successes":
+        t = max(int(round(each)), 1)
+        extra = (phis > 1.0) & (t > 1)
+        total = rng.binomial(t * runs, np.clip(mean, 0.0, 1.0)).astype(float)
+        if np.any(extra):
+            rho = np.clip((phis[extra] - 1.0) / (t - 1), 1e-9, 0.999)
+            m = np.clip(mean[extra], 1e-12, 1 - 1e-12)[:, None]
+            a, b = m * (1 - rho[:, None]) / rho[:, None], (1 - m) * (1 - rho[:, None]) / rho[:, None]
+            p_runs = rng.beta(np.broadcast_to(a, (len(rho), runs)), np.broadcast_to(b, (len(rho), runs)))
+            total[extra] = rng.binomial(t, p_runs).sum(axis=1)
+        return total
+    lam = np.clip(mean, 0.0, None) * each
+    total = rng.poisson(lam * runs).astype(float)
+    extra = phis > 1.0
+    if np.any(extra):
+        size = np.clip(lam[extra] / (phis[extra] - 1.0), 1e-9, None)[:, None]
+        p_nb = size / (size + lam[extra][:, None])
+        total[extra] = rng.negative_binomial(np.broadcast_to(size, (len(size), runs)),
+                                             np.broadcast_to(p_nb, (len(size), runs))).sum(axis=1)
+    return total
 
 
 def tally_lack_of_fit(fit_result: Fit, tallies: Tallies):

@@ -438,13 +438,13 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
     return HeldoutTest(d2=d2, m=m, p=p, dof=error_dof, reference=reference, points=points)
 
 
-def heldout_test(fit_result: Fit, new) -> HeldoutTest:
+def heldout_test(fit_result: Fit, new, **options) -> HeldoutTest:
     """A law fitted by fit_runs against runs at settings it never saw; or, given Tallies, a law
     fitted by kepler.tallies.fit_tally against tallies at new settings."""
     from kepler.tallies import Tallies, tally_heldout_test
 
     if isinstance(new, Tallies):
-        return tally_heldout_test(fit_result, new)
+        return tally_heldout_test(fit_result, new, **options)
     if fit_result.space != new.space:
         raise ValueError(f"the law was fitted in {fit_result.space} space and the runs are in {new.space}")
     if not fit_result.success:
