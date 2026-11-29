@@ -146,21 +146,21 @@ def judge(result: dict, marks: dict) -> dict:
     t1 = [c["tallies"]["reject_1"] for c in inside]
     t5 = [c["tallies"]["reject_5"] for c in inside]
     cover = [v for c in inside for v in c["tallies"]["coverage"].values()]
-    values_extra = [c["values"]["reject_1"] for c in result["cells"]
-                    if c["situation"] in ("batch, extra", "counts, extra")]
+    values_counts = [c["values"]["reject_1"] for c in result["cells"]
+                     if c["situation"] in ("counts, Poisson", "counts, extra")]
     checks = {
         "tallies_reject_1_cell_max": (max(t1), "<=", marks["tallies_reject_1_cell_max"]),
         "tallies_reject_1_mean": (float(np.mean(t1)), "in", [marks["tallies_reject_1_mean_low"],
                                                              marks["tallies_reject_1_mean_high"]]),
         "tallies_reject_5_cell_max": (max(t5), "<=", marks["tallies_reject_5_cell_max"]),
         "tallies_coverage_min": (min(cover), ">=", marks["tallies_coverage_min"]),
+        "values_counts_reject_1_min": (float(np.mean(values_counts)), ">=",
+                                       marks["values_counts_reject_1_min"]),
     }
     out = {}
     for name, (value, op, mark) in checks.items():
         ok = value <= mark if op == "<=" else value >= mark if op == ">=" else mark[0] <= value <= mark[1]
         out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(ok)}
-    out["values_mean_reject_1_with_extra"] = {"value": float(np.mean(values_extra)), "op": "report",
-                                              "mark": None, "passed": True}
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
 

@@ -117,3 +117,26 @@ effective_bias_max = 0.005
 # its goodness of fit at the 1% level at least 30% of the time, in both cases (the look: 55% and
 # 99%).
 ignore_large_gof_1_min = 0.3
+
+[tallies]
+# benchmark/tallies.py, registered run: salt 34 (no run has used it), 2000 questions per cell,
+# the situations and runs per setting of the looks (salts 31, 32 and 33; the method changed after
+# the first two, and the third, results/tallies-look3.md, is of the method registered here).
+# Written 2026-11-29, after the third look and before the registered run. kepler.tallies unless
+# it says otherwise; "counts, growing" (variance mu + mu^2 / 3, which kepler.tallies does not
+# model) is left out of every mark and reported.
+#
+# A true law's held-out test: at the 1% level at most 2% in every cell (1%, plus the Monte Carlo
+# allowance for the largest of 15 cells of 2000, about 0.6%, and a little for the hardest, few
+# runs that vary more than chance); averaged over the 15 cells between 0.6% and 1.3% (the look:
+# 0.86%; binomial batches run a little under 1%); at the 5% level at most 7.5% in every cell.
+tallies_reject_1_cell_max = 0.02
+tallies_reject_1_mean_low = 0.006
+tallies_reject_1_mean_high = 0.013
+tallies_reject_5_cell_max = 0.075
+# Each constant's 95% interval holds the true value at least 92.5% of the time in every cell.
+tallies_coverage_min = 0.925
+# Today's way, each run's count taken as a value (kepler.runs), the claim the looks made about
+# it: for counts (Poisson, and with extra variation) a true law fails at the 1% level at least
+# five times as often as it should, on average (the looks: 12% to 19%).
+values_counts_reject_1_min = 0.05
