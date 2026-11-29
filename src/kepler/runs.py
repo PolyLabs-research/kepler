@@ -73,7 +73,8 @@ root of the signal; a constant percentage scatters more on the linear scale wher
 is large. Pooling then gives the quiet settings error bars that are too long and the noisy ones
 error bars that are too short, and a true law fails its held-out test at whichever end the new
 settings lie (benchmark/scatter.py: 44% to 76% of the time at the 1% level where they lie at the
-noisy end, next to never where they lie at the quiet one). `Runs.homogeneity` tests for it;
+noisy end, next to never where they lie at the quiet one). `Runs.scatter_trend` tests for it
+(and `Runs.homogeneity` for settings that differ in any way, which sees a trend less often);
 `fit_runs(..., varying=True)` allows for it:
 
     log v_i = a + b (z_i - zbar),    z_i = the log of setting i's mean on y's scale
@@ -228,6 +229,33 @@ class Runs:
         return Homogeneity(statistic=statistic, dof=k - 1, p=float(stats.chi2.sf(statistic, k - 1)),
                            ratio=math.sqrt(largest / smallest))
 
+    def scatter_trend(self, simulations: int = 4000) -> Optional["ScatterTrend"]:
+        """Does the runs' scatter follow the setting's mean? The power b of log v = a + b z
+        fitted to the settings' variance estimates (module docstring, "Scatter that follows
+        the mean"), and the chance of a power this far from 0 if every setting scatters alike,
+        by simulating variance estimates under one variance. A directed test: it sees a trend
+        more often than Bartlett's test, which asks only whether the settings differ (77%
+        against 56% of the time at the 5% level, for constant absolute noise on a signal that
+        falls by a factor of three over seven settings with five runs each, fitted in log
+        space). None for robust summaries, with fewer than three settings that have repeated
+        runs, when the means are on both sides of zero in linear space, or when no runs differ."""
+        if self.method != "mean":
+            return None
+        z = _covariate(self.space, self.centre)
+        nu = (self.counts - 1).astype(np.float64)
+        if z is None or int(np.sum(nu > 0)) < 3 or not np.sum(self.within) > 0:
+            return None
+        s2 = np.where(nu > 0, self.within / np.maximum(nu, 1.0), 0.0)
+        a, b, zbar = _variance_fit(s2, z, nu)
+        szz = float(np.sum(nu * (z - zbar) ** 2))
+        if szz <= 1e-12 * float(np.sum(nu)):
+            return None
+        rng = _seed(self.centre, self.within)
+        chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(z))) / np.maximum(nu, 1.0), 0.0)
+        _, b_s, _ = _variance_fit(chi, z, nu)
+        p = float((1 + np.sum(np.abs(b_s) >= abs(float(b)) * (1 - 1e-12))) / (simulations + 1))
+        return ScatterTrend(power=float(b), stderr=math.sqrt(2.0 / szz), p=p)
+
     def subset(self, keep: Union[Sequence[bool], np.ndarray]) -> "Runs":
         """Some of the settings. Robust runs keep the scale and v of the whole set."""
         rows = np.asarray(keep, dtype=bool)
@@ -258,6 +286,17 @@ class Homogeneity:
     dof: int
     p: float
     ratio: float
+
+
+@dataclass(frozen=True)
+class ScatterTrend:
+    """How a run's variance follows its setting's mean: the fitted `power` (0: the settings
+    scatter alike), its large-sample standard error, and `p`, the chance of a power this far
+    from 0 if they do scatter alike."""
+
+    power: float
+    stderr: float
+    p: float
 
 
 HUBER_C = 1.345  # 95% of the mean's efficiency when the scatter is normal

@@ -40,6 +40,7 @@ from kepler.replicates import ReplicateComparison, ReplicateFit, compare_replica
 from kepler.runs import (
     HeldoutTest,
     Homogeneity,
+    ScatterTrend,
     LackOfFit,
     Runs,
     fit_runs,
@@ -63,6 +64,7 @@ __all__ = [
     "GroupFit",
     "HeldoutTest",
     "Homogeneity",
+    "ScatterTrend",
     "IntegerLaw",
     "Invariant",
     "Invariants",

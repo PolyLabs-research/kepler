@@ -311,3 +311,25 @@ def test_varying_scatter_falls_back_to_one_variance_where_it_must():
     single = summarise([1.0, 2, 3, 4], [2.0, 4.1, 5.9, 8.2])  # no repeated runs: nothing to follow
     assert fit_runs("linear", single, varying=True).dispersion_design is None
 
+
+def test_the_scatter_trend_sees_a_trend_more_often_than_bartlett():
+    """Five runs at seven settings of a sinking signal: the directed test for a variance that
+    follows the mean rejects "alike" more often than Bartlett's does (about 77% against 56% of
+    the time at the 5% level), and where the settings do scatter alike it rejects at about its
+    level."""
+    rng = np.random.default_rng(35)
+    x = np.repeat([8.0, 10, 12, 16, 20, 24, 32], 5)
+    trend = bartlett = alike = 0
+    trials = 200
+    for _ in range(trials):
+        sinking = summarise(x, _floor(rng, x), space="log")
+        trend += sinking.scatter_trend(simulations=1000).p < 0.05
+        bartlett += sinking.homogeneity().p < 0.05
+        same = summarise(x, 27.0 * x ** 0.35 * np.exp(0.2 * rng.standard_normal(len(x))), space="log")
+        alike += same.scatter_trend(simulations=1000).p < 0.05
+    assert trend / trials > 0.6 and trend / trials > bartlett / trials + 0.1
+    assert alike / trials <= 0.10
+    found = summarise(np.repeat(x, 40), _floor(rng, np.repeat(x, 40)), space="log").scatter_trend()
+    assert found.power == pytest.approx(-2.0, abs=4 * found.stderr) and found.p < 0.001
+    assert summarise([1.0, 2, 3], [1.0, 2, 3]).scatter_trend() is None  # no repeated runs
+
