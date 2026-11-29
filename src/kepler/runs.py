@@ -731,11 +731,17 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
 
 def heldout_test(fit_result: Fit, new, **options) -> HeldoutTest:
     """A law fitted by fit_runs against runs at settings it never saw; or, given Tallies, a law
-    fitted by kepler.tallies.fit_tally against tallies at new settings."""
+    fitted by kepler.tallies.fit_tally against tallies at new settings; or, given a GroupFit
+    from kepler.groups.fit_group_runs, every group's new runs at once (a mapping by group)."""
+    from kepler.joint import GroupFit
     from kepler.tallies import Tallies, tally_heldout_test
 
     if isinstance(new, Tallies):
         return tally_heldout_test(fit_result, new, **options)
+    if isinstance(fit_result, GroupFit):
+        from kepler.groups import group_heldout_test
+
+        return group_heldout_test(fit_result, new, **options)
     if fit_result.space != new.space:
         raise ValueError(f"the law was fitted in {fit_result.space} space and the runs are in {new.space}")
     if not fit_result.success:

@@ -77,6 +77,12 @@ class GroupFit:
     nuisance: Dict[str, float] = field(default_factory=dict)
     nuisance_stderr: Dict[str, float] = field(default_factory=dict)
     inflate: bool = False
+    # Set by kepler.groups.fit_group_runs, whose errors come from repeated runs: one run's
+    # pooled variance on the fit scale, the degrees of freedom behind the errors (fit_for hands
+    # them on, so that predict and intervals use Student's t), and what its tests need.
+    noise_variance: Optional[float] = None
+    error_dof: Optional[float] = None
+    dispersion_design: Optional[Dict[str, Any]] = field(default=None, repr=False)
 
     @property
     def n_constants(self) -> int:
@@ -122,6 +128,8 @@ class GroupFit:
             message=self.message, param_expression=expr, param_symbols=tuple(symbols),
             error_scale=self.error_scale, neg2loglik=self.neg2loglik, n_obs=self.n_obs, aicc=self.aicc,
             likelihood=self.likelihood, variables=self.law.variables, link=_link_of(self.likelihood),
+            noise_variance=self.noise_variance, error_dof=self.error_dof,
+            noise_unit="run" if self.error_dof is not None else None,
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -145,6 +153,9 @@ class GroupFit:
             "ill_conditioned": self.ill_conditioned,
             "success": self.success,
             "message": self.message,
+            "noise_variance": self.noise_variance,
+            "error_dof": self.error_dof,
+            "dispersion_design": self.dispersion_design,
         })
 
 
