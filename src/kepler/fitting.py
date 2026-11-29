@@ -135,6 +135,10 @@ class Fit:
     noise_unit: Optional[str] = None
     # Set by fit_runs on robust runs: the shared Huber scale held-out runs must be summarised with.
     robust_scale: Optional[float] = None
+    # Set by fit_tally when it estimated a dispersion: each informative setting's runs, trials
+    # (exposure) per run and pooled proportion, from which the dispersion's own sampling
+    # distribution is simulated in held-out tests.
+    dispersion_design: Optional[Dict[str, Any]] = None
 
     @property
     def n_constants(self) -> int:
@@ -192,6 +196,7 @@ class Fit:
             "error_dof": self.error_dof,
             "noise_unit": self.noise_unit,
             "robust_scale": self.robust_scale,
+            "dispersion_design": self.dispersion_design,
             "ill_conditioned": self.ill_conditioned,
             "success": self.success,
             "message": self.message,
