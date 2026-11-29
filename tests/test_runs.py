@@ -174,6 +174,28 @@ def test_an_amplitude_on_the_log_scale_gets_an_interval_that_holds_the_truth():
     assert 0.92 <= log_scale / trials <= 0.98
 
 
+def test_an_amplitude_the_data_do_not_pin_down_has_an_interval_without_a_top():
+    """A law with a degenerate amplitude (a logistic fitted to data that never level off) has
+    an error many times its value. Its interval on the log scale runs from zero upward without
+    limit; asking for it used to raise OverflowError from exp()."""
+    from dataclasses import replace
+
+    from kepler import intervals
+
+    rng = np.random.default_rng(3)
+    x, y = _simulate(rng, lambda v: 27.0 * v ** 0.35, np.array([8.0, 12.0, 16.0, 24.0, 32.0]), 3, 0.1)
+    f = fit_runs("power", summarise(x, y, space="log"))
+    position = f.param_names.index("a")
+    for factor in (1e3, 1e6):  # exp(700) is the last that fits in a float
+        errors = list(f.stderr)
+        errors[position] = factor * f.value("a")
+        low, high = intervals(replace(f, stderr=tuple(errors)))["a"]
+        assert low == 0.0 and high == math.inf
+    errors[position] = 100.0 * f.value("a")  # large, but its top can still be written down
+    low, high = intervals(replace(f, stderr=tuple(errors)))["a"]
+    assert 0.0 < low < f.value("a") < high < math.inf
+
+
 def test_robust_summaries_agree_with_plain_ones_on_clean_runs():
     rng = np.random.default_rng(5)
     x = np.repeat(np.arange(1.0, 6.0), 1000)

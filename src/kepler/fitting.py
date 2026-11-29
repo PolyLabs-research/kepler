@@ -855,7 +855,10 @@ def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, fl
             out[name] = (-math.inf, math.inf)
         elif log_scale and value > 0 and _proportional(fit_result.param_expression, symbol):
             spread = q * error / value
-            out[name] = (value * math.exp(-spread), value * math.exp(spread))
+            # An amplitude the data barely pin down has an error many times its value, and
+            # exp() cannot return the top of its interval: it has none.
+            high = value * math.exp(spread) if spread < 700.0 else math.inf
+            out[name] = (value * math.exp(-spread), high)
         else:
             out[name] = (value - q * error, value + q * error)
     return out
