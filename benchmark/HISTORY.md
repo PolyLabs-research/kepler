@@ -370,3 +370,44 @@ Better where it was meant to be, but not at the level, and it costs Poisson coun
 registered method gave them (1.4% to 1.8% where they had 0.4% to 0.6%). Intervals hold the truth
 91% to 95% of the time (92% to 96% before). Successes are untouched (they keep one dispersion).
 No marks were written after this look.
+
+Looked at after it, on scratch streams (811, 812; 3000 questions per cell): three things in the
+simulation that gives the test its p did not follow the procedure it stands for.
+
+- A simulated world whose estimated dispersion was below 1 drew plain Poisson runs, while its
+  predictions scattered by the estimate. Poisson counts give an estimate below 1 half the time.
+  Now such a world's counts are binomial with the estimate's variance. Poisson counts, 3 runs:
+  1.7% -> 1.2%.
+- The false rejections came from samples whose dispersion at the furthest settings was estimated
+  low (lowest fifth of the estimates: 6.2% rejected; highest fifth: 0.5%), and the estimate is
+  low on average too (median 14.4 where the truth is 17.9: a setting's Pearson estimate divides
+  by its own mean, which is high when its runs scatter high). Now each simulated world's
+  dispersion is drawn from what the runs leave open: the estimate turned about what it comes
+  out as in a world that has it. Growing counts, 3 runs: 2.3% -> 1.8%.
+- 85% of the false rejections had the furthest setting above its prediction. Counts this
+  scattered are skewed: fit runs that happen to lie low give both a low prediction and a low
+  dispersion, and the simulation drew the prediction's error on its own. Now the law is fitted
+  again in each simulated world, one step from the fitted constants. Growing counts, 3 runs:
+  1.8% -> 1.6%; 5 runs: 2.0% -> 1.5%.
+
+With the true dispersion given to the simulation in place of the estimate, the same stream gives
+1.3%: about half of what is left is not knowing the dispersion, and the rest the simulation's
+one-step fit.
+
+**Second look** (salt 36, 1000 questions per cell, Kepler 4f4a92b, `results/growing-look2.md`),
+constant / growing:
+
+| Counts | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| Poisson | 0.8% / 1.0% | 0.5% / 1.1% | 0.2% / 0.3% |
+| constant extra variation | 1.1% / 1.7% | 1.1% / 1.4% | 0.9% / 1.5% |
+| variance growing with the square of the mean | 7.6% / 2.1% | 8.6% / 2.2% | 9.7% / 1.7% |
+
+Over all 18 cells the true law fails 1.16% of the time at the 1% level. Growing counts are a
+quarter of what they were and still twice the level; counts with one dispersion pay about half
+a point for the second number that is estimated. At the 5% level 7.3% at worst; intervals hold
+the truth 92% to 95% of the time. The wrong law (a straight line, off by a tenth at the furthest
+setting) is rejected about as rarely by both ways for Poisson counts (1% to 16%); for growing
+counts the constant way's 8% to 12% was its false rejections, not power. The marks for a
+registered run were written after this look (`marks.toml` [tallies_growing]).
+

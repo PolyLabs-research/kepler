@@ -140,3 +140,32 @@ tallies_coverage_min = 0.925
 # it: for counts (Poisson, and with extra variation) a true law fails at the 1% level at least
 # five times as often as it should, on average (the looks: 12% to 19%).
 values_counts_reject_1_min = 0.05
+
+[tallies_growing]
+# benchmark/tallies.py, registered run: salt 37 (no run has used it), 2000 questions per cell,
+# all 18 cells, kepler.tallies as it is at the commit of these marks ("tallies": for counts a
+# dispersion that may grow with the count, D(m) = phi + psi m; "constant": one dispersion, the
+# method of the registered run [tallies] above). Written 2026-11-29 after the second look
+# (salt 36, results/growing-look2.md) and before the registered run; the first look (salt 35)
+# was of an earlier simulation, changed after it (HISTORY.md).
+#
+# A true law's held-out test at the 1% level. Every cell at most 3% (the look's worst: 2.2%,
+# growing counts with 5 runs; for a cell truly at 2%, 2000 questions leave 0.3% of Monte Carlo
+# error). Averaged over the 18 cells, between 0.8% and 1.6% (the look: 1.16%).
+reject_1_cell_max = 0.03
+reject_1_mean_low = 0.008
+reject_1_mean_high = 0.016
+# The situation this is for, "counts, growing" (variance mu + mu^2 / 3), averaged over its three
+# cells: at most 2.5% (the look: 2.0%), and the one dispersion fails a true law there at least
+# three times as often (the looks: 3.9 and 4.3 times).
+growing_reject_1_mean_max = 0.025
+growing_constant_over_tallies_min = 3.0
+# What it costs counts that have one dispersion ("counts, Poisson" and "counts, extra", six
+# cells): on average at most 1.6% (the look: 1.17%; the one dispersion gives them 0.8%).
+one_dispersion_reject_1_mean_max = 0.016
+# At the 5% level every cell at most 9% (the look's worst: 7.3%).
+reject_5_cell_max = 0.09
+# Each constant's 95% interval holds the true value at least 90.5% of the time in every cell
+# (the look's worst: 91.9%, growing counts with 3 runs).
+coverage_min = 0.905
+

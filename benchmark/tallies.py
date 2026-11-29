@@ -31,7 +31,7 @@ The situations, each at three numbers of runs per setting:
     counts, extra     the same with variance three times the mean (a negative binomial of size
                       mu / 2): the dispersion kepler.tallies assumes, one number everywhere
     counts, growing   the same with variance mu + mu^2 / 3 (a negative binomial of fixed size 3):
-                      extra variation that grows with the rate, which kepler.tallies does not model
+                      extra variation that grows with the rate, which one dispersion does not model
 
 Draws are seeded by (salt, situation, runs, replicate).
 """
@@ -188,13 +188,45 @@ def judge(result: dict, marks: dict) -> dict:
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
 
+def judge_growing(result: dict, marks: dict) -> dict:
+    """Against marks.toml [tallies_growing]: every cell, the growing situation included."""
+    cells = result["cells"]
+    t1 = [c["tallies"]["reject_1"] for c in cells]
+    t5 = [c["tallies"]["reject_5"] for c in cells]
+    cover = [v for c in cells for v in c["tallies"]["coverage"].values()]
+    growing = [c for c in cells if c["situation"] == "counts, growing"]
+    g_tallies = float(np.mean([c["tallies"]["reject_1"] for c in growing]))
+    g_constant = float(np.mean([c["constant"]["reject_1"] for c in growing]))
+    one = [c["tallies"]["reject_1"] for c in cells if c["situation"] in ("counts, Poisson", "counts, extra")]
+    checks = {
+        "reject_1_cell_max": (max(t1), "<=", marks["reject_1_cell_max"]),
+        "reject_1_mean": (float(np.mean(t1)), "in", [marks["reject_1_mean_low"], marks["reject_1_mean_high"]]),
+        "growing_reject_1_mean": (g_tallies, "<=", marks["growing_reject_1_mean_max"]),
+        "growing_constant_over_tallies": (g_constant / max(g_tallies, 1e-12), ">=",
+                                          marks["growing_constant_over_tallies_min"]),
+        "one_dispersion_reject_1_mean": (float(np.mean(one)), "<=", marks["one_dispersion_reject_1_mean_max"]),
+        "reject_5_cell_max": (max(t5), "<=", marks["reject_5_cell_max"]),
+        "coverage_min": (min(cover), ">=", marks["coverage_min"]),
+    }
+    out = {}
+    for name, (value, op, mark) in checks.items():
+        ok = value <= mark if op == "<=" else value >= mark if op == ">=" else mark[0] <= value <= mark[1]
+        out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(ok)}
+    return {"passed": all(c["passed"] for c in out.values()), "checks": out}
+
+
+JUDGES = {"tallies": judge, "tallies_growing": judge_growing}
+
+
 def render(result: dict) -> str:
     lines = [f"# Counts and successes: salt {result['salt']}, {result['replicates']} questions per cell", ""]
     if result.get("judged"):
         j = result["judged"]
+        block = result.get("marks", "tallies")
+        left_out = (" (the marks leave out \"counts, growing\", which the method registered there "
+                    "did not model)" if block == "tallies" else "")
         lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml "
-                  f"[{result.get('marks', 'tallies')}] (the marks leave out \"counts, growing\", the "
-                  "situation kepler.tallies does not model).", "",
+                  f"[{block}]{left_out}.", "",
                   "| Check | Value | Mark | |", "| --- | --- | --- | --- |"]
         for name, c in j["checks"].items():
             if c["op"] == "report":
@@ -228,7 +260,7 @@ def main(argv=None) -> None:
     parser.add_argument("--replicates", type=int, default=1000)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--judge", action="store_true")
-    parser.add_argument("--marks", default="tallies")
+    parser.add_argument("--marks", default="tallies", choices=sorted(JUDGES))
     args = parser.parse_args(argv)
     began = time.time()
     cells = []
@@ -242,7 +274,7 @@ def main(argv=None) -> None:
     result = {"salt": args.salt, "replicates": args.replicates, "cells": cells, "code": _commit(),
               "python": platform.python_version(), "seconds": time.time() - began}
     if args.judge:
-        result["judged"] = judge(result, tomllib.loads((HERE / "marks.toml").read_text())[args.marks])
+        result["judged"] = JUDGES[args.marks](result, tomllib.loads((HERE / "marks.toml").read_text())[args.marks])
         result["marks"] = args.marks
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.with_suffix(".json").write_text(json.dumps(result, indent=1))
