@@ -35,7 +35,7 @@ from kepler.integer_laws import IntegerLaw, find_integer_laws
 from kepler.invariants import Invariant, Invariants, find_invariants
 from kepler.joint import GroupFit, Sharing, compare_sharing, fit_groups
 from kepler.laws import FSS_LAWS, GROWTH_LAWS, LAWS, PROBABILITY_LAWS, TIME_LAWS, Law, get_law
-from kepler.tallies import Tallies, fit_tally, tally, tally_heldout_statistic
+from kepler.tallies import Tallies, covariance_parts, fit_tally, tally, tally_heldout_statistic
 from kepler.replicates import ReplicateComparison, ReplicateFit, compare_replicates, fit_replicates
 from kepler.runs import (
     HeldoutTest,
@@ -85,6 +85,7 @@ __all__ = [
     "compare_distributions",
     "compare_replicates",
     "compare_sharing",
+    "covariance_parts",
     "effective_sigma",
     "find_integer_laws",
     "find_invariants",

@@ -46,12 +46,13 @@ def test_an_estimated_dispersion_widens_the_errors_and_tempers_bic():
     rate = 3.0 * x ** 1.1
     counts = rng.poisson(rng.gamma(2.0, rate / 2.0))  # gamma-Poisson: phi about 1 + rate / 2
     t = tally(x, counts, "counts")
-    f = fit_tally("power", t)
+    f = fit_tally("power", t, growing=False)  # one dispersion for every setting
     plain = fit("power", t.x, t.total, likelihood="poisson", exposure=t.size)
     phi = t.dispersion
     assert phi > 2 and f.noise_variance == pytest.approx(phi) and f.error_dof == t.dof == 30
-    assert f.error("b") == pytest.approx(plain.error("b") * math.sqrt(phi))
-    assert f.neg2loglik == pytest.approx(plain.neg2loglik / phi)
+    assert f.params == pytest.approx(plain.params, rel=1e-5)
+    assert f.error("b") == pytest.approx(plain.error("b") * math.sqrt(phi), rel=1e-4)
+    assert f.neg2loglik == pytest.approx(plain.neg2loglik / phi, rel=1e-6)
 
 
 def test_heldout_tallies_judge_a_law_and_a_zero_needs_no_special_case():
@@ -110,3 +111,37 @@ def test_the_simulated_reference_holds_where_few_events_are_expected():
         normal += heldout_test(f, new, simulations=0).p < 0.05
     assert simulated / trials <= 0.09
     assert normal / trials > simulated / trials + 0.03
+
+
+def test_a_dispersion_that_grows_with_the_count_is_found_from_the_runs():
+    """Counts whose variance is mu + mu^2 / 3: the dispersion is 1 + mu / 3, and with many runs
+    the estimate comes out near phi = 1 and psi = 1/3; Poisson counts give a flat one near 1."""
+    rng = np.random.default_rng(21)
+    x = np.repeat([1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 11.0], 400)
+    mu = 4.0 * x ** 0.8
+    growing = tally(x, rng.negative_binomial(3.0, 3.0 / (3.0 + mu)), "counts")
+    phi, psi = growing.dispersion_function()
+    assert phi == pytest.approx(1.0, abs=0.5) and psi == pytest.approx(1 / 3, abs=0.07)
+    assert growing.dispersion_function(growing=False) == (pytest.approx(growing.dispersion), 0.0)
+    flat = tally(x, rng.poisson(mu), "counts")
+    phi, psi = flat.dispersion_function()
+    assert phi + psi * 15 == pytest.approx(1.0, abs=0.15) and psi < 0.02
+    f = fit_tally("power", growing)
+    assert f.dispersion_design["psi"] == pytest.approx(psi := growing.dispersion_function()[1])
+    assert abs(f.value("b") - 0.8) < 0.05 and lack_of_fit(f, growing).p > 0.001
+    batches = tally(np.repeat([1.0, 2.0, 3.0], 5), rng.binomial(20, 0.3, 15), "successes", trials=20)
+    assert batches.dispersion_function()[1] == 0.0  # successes keep one dispersion
+
+
+def test_the_dispersion_fit_keeps_its_bounds():
+    from kepler.tallies import _dispersion_fit
+
+    m = np.array([[2.0, 4.0, 8.0, 16.0]])
+    nu = np.full((1, 4), 5.0)
+    phi, psi = _dispersion_fit(1.0 + 0.5 * m, m, nu)           # exactly on a line
+    assert phi[0] == pytest.approx(1.0, abs=1e-6) and psi[0] == pytest.approx(0.5, abs=1e-6)
+    phi, psi = _dispersion_fit(3.0 - 0.1 * m, m, nu)           # falling: psi stays at 0
+    assert psi[0] == 0.0 and phi[0] == pytest.approx(float(np.mean(3.0 - 0.1 * m)))
+    phi, psi = _dispersion_fit(0.4 * m - 0.5, m, nu)           # a negative level: phi stays at 0
+    # through the origin with weights 1 / D^2: the mean of d / m
+    assert phi[0] == 0.0 and psi[0] == pytest.approx(float(np.mean((0.4 * m - 0.5) / m)), abs=1e-6)
