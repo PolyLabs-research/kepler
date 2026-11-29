@@ -120,6 +120,30 @@ of 6% a true power law failed its goodness of fit 99% of the time and its interv
 truth 34% of the time; with `sigma_x`, 1.1% and 95%. The slope it gives is centred on the truth
 (median), with the long right tail such slopes have.
 
+### Counts and successes from repeated runs
+
+When each run gives a tally, successes out of trials (a yes/no outcome is one trial) or a count
+over an exposure, hand Kepler the runs (`kepler.tallies`):
+
+```python
+t = kepler.tally(x, outcomes, "successes")              # or tally(x, counts, "counts", exposure=e)
+f = kepler.fit_tally("logistic_p", t)                   # binomial (Poisson) likelihood on the totals
+kepler.heldout_test(f, kepler.tally(x_new, y_new, "successes"))
+kepler.lack_of_fit(f, t)
+```
+
+Runs often vary more than chance alone (seeds that each have a rate of their own, batches of
+mixed quality). The dispersion is estimated from the runs against their own setting's pooled
+proportion, so it depends on no law, and scales the errors; yes/no runs cannot show it, and it is
+then 1. The held-out test's p comes from simulating the held-out tallies under the law, its
+uncertainty and the dispersion's: the chi-square fails where few events are expected, as near a
+probability of 0 or 1.
+
+The benchmark measured it (a registered run): taken as plain values, counts made a true law fail
+its held-out test at the 1% level 12% to 18% of the time and proportions never let it fail; as
+tallies, 0.3% to 1.35% in every situation the dispersion model covers. Counts whose variance
+grows with the square of the mean are not modelled: there the tests run hot (7% to 12%).
+
 ### Comparing laws, and designing the experiment
 
 - Model comparison is likelihood-based: with absolute sigmas a fit's BIC is chi-square +

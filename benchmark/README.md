@@ -19,6 +19,7 @@ python benchmark/realdata.py --out benchmark/results/realdata
 python benchmark/calibration.py --salt 1 --replicates 1000 --out benchmark/results/calibration-look
 python benchmark/robust.py --salt 11 --replicates 1000 --out benchmark/results/robust-look
 python benchmark/xerrors.py --salt 21 --replicates 1000 --out benchmark/results/xerrors-look
+python benchmark/tallies.py --salt 31 --replicates 1000 --out benchmark/results/tallies-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
@@ -56,6 +57,9 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   with `fit(..., sigma_x=...)` 1.1%, intervals at 95% (a registered run, which failed one
   mark: the line's slope has a mean bias of +0.57% against a mark of 0.5%, from a long tail;
   its median is unbiased).
+- Counts taken as plain values make a true law fail its held-out test at the 1% level 12% to
+  18% of the time, and proportions never; as tallies (`kepler.tallies`, its p by simulation)
+  0.3% to 1.35% (a registered run).
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the
