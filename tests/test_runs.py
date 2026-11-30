@@ -355,3 +355,62 @@ def test_the_scatter_trend_sees_a_trend_more_often_than_bartlett():
     assert found.power == pytest.approx(-2.0, abs=4 * found.stderr) and found.p < 0.001
     assert summarise([1.0, 2, 3], [1.0, 2, 3]).scatter_trend() is None  # no repeated runs
 
+
+
+# --- medians (summary="median") ----------------------------------------------------------
+
+def test_the_maritz_jarrett_error_matches_the_median_s_spread():
+    from kepler import maritz_jarrett
+
+    rng = np.random.default_rng(41)
+    medians, errors = [], []
+    for _ in range(2000):
+        sample = rng.gumbel(0.0, 1.0, 40)
+        medians.append(np.median(sample))
+        errors.append(maritz_jarrett(sample))
+    assert np.mean(errors) == pytest.approx(np.std(medians), rel=0.08)
+    assert math.isnan(maritz_jarrett([1.0])) and math.isnan(maritz_jarrett([1.0, 2.0]))
+
+
+def test_medians_are_the_same_on_either_scale_and_carry_their_own_errors():
+    rng = np.random.default_rng(42)
+    x = np.repeat([8.0, 16.0, 32.0], 41)
+    y = 25.0 * np.log(x) - 20.0 + 6.0 * rng.gumbel(0.0, 1.0, len(x))
+    linear = summarise(x, y, summary="median")
+    log = summarise(x, y, space="log", summary="median")
+    assert linear.method == "median" and np.allclose(np.exp(log.centre), linear.centre)  # odd n
+    assert np.all(linear.own_variance > 0) and linear.subset([True, False, True]).own_variance.shape == (2,)
+    few = summarise(np.repeat([1.0, 2.0], 5), rng.normal(size=10), summary="median")
+    assert np.all(np.isnan(few.own_variance))
+    with pytest.raises(ValueError, match="at least 10 runs"):
+        fit_runs("linear", few)
+    with pytest.raises(ValueError, match="summary must be"):
+        summarise(x, y, summary="mode")
+    with pytest.raises(ValueError, match="robust already"):
+        summarise(x, y, robust=True, summary="median")
+
+
+def test_a_true_law_passes_on_medians_about_as_often_as_it_should():
+    """Skewed scatter (a Gumbel, like a settling time): the true law's held-out test on medians
+    rejects at the 5% level about 5% of the time; a run that goes far does not move them."""
+    rng = np.random.default_rng(43)
+    fit_at, new_at = np.repeat([8.0, 10, 12, 16, 20, 24, 32], 40), np.repeat([40.0, 64, 128], 40)
+    law = lambda v: 25.0 * np.log(v) - 20.0  # noqa: E731
+    rejected = 0
+    trials = 200
+    for _ in range(trials):
+        f = fit_runs("logarithmic", summarise(fit_at, law(fit_at) + 6 * rng.gumbel(size=len(fit_at)),
+                                              summary="median"))
+        new = summarise(new_at, law(new_at) + 6 * rng.gumbel(size=len(new_at)), summary="median")
+        rejected += heldout_test(f, new).p < 0.05
+    assert 0.01 <= rejected / trials <= 0.10
+    assert f.noise_unit == "median" and math.isinf(f.error_dof)
+    assert 0 < lack_of_fit(f, summarise(fit_at, law(fit_at) + 6 * rng.gumbel(size=len(fit_at)),
+                                        summary="median")).p <= 1
+    y = law(fit_at) + rng.normal(size=len(fit_at))
+    wild = y.copy()
+    wild[::40] += 500.0  # one run in forty, far off
+    calm, far = summarise(fit_at, y, summary="median"), summarise(fit_at, wild, summary="median")
+    assert np.max(np.abs(far.centre - calm.centre)) < 0.2
+    with pytest.raises(ValueError, match="both be summarised by medians"):
+        heldout_test(f, summarise(new_at, law(new_at)))
