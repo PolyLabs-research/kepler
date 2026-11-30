@@ -455,8 +455,10 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
         if ranked[1].bic - ranked[0].bic >= margin:
             chosen, decided_by = ranked[0], "bic"
     if chosen is None:
-        note = ("the groups differ, and the data do not say in which constant: they allow "
-                + " or ".join(f"sharing {words(c)}" for c in candidates))
+        everything = [e for e in usable if set(e.shared) == set(names)]
+        at_all = f" (p = {everything[0].p_value:.3g} for one law for all of them)" if everything else ""
+        note = (f"the groups differ{at_all}, and the data do not say in which constant: they allow "
+                + " or ".join(f"sharing {words(order(e.shared))} (p = {e.p_value:.3g})" for e in largest))
         return SharingVerdict(None, (), candidates, "", note)
     shared = order(chosen.shared)
     differ = tuple(c for c in names if c not in shared)

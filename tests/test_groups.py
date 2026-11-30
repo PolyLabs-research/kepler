@@ -180,6 +180,8 @@ def test_the_verdict_says_only_what_the_tests_support():
                                       (("a", "b"), 0.0, 200.0)]), names)
     assert either.shared is None and not either.decided and set(either.candidates) == {("a",), ("b",)}
     assert "do not say in which constant" in either.note
+    assert "sharing a (p = 0.2) or sharing b (p = 0.4)" in either.note
+    assert "(p = 0 for one law for all of them)" in either.note
     by_bic = sharing_verdict(sharing([((), 1.0, 30.0), (("a",), 0.02, 35.0), (("b",), 0.4, 22.0),
                                       (("a", "b"), 0.0, 200.0)]), names)
     assert by_bic.shared == ("b",) and by_bic.decided_by == "bic"
