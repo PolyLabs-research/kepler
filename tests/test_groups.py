@@ -6,6 +6,10 @@ import pytest
 from scipy import stats
 
 from kepler import (
+    GROWTH_LAWS,
+    LAWS,
+    anchor_point,
+    anchored_law,
     compare_sharing,
     compare_sharing_runs,
     fit_group_runs,
@@ -224,3 +228,70 @@ def test_what_it_will_not_take():
     single = {g: summarise(r.x, r.y, space="log") for g, r in runs.items()}
     plain = compare_sharing_runs("power", single)
     assert plain.best is not None and math.isfinite(plain.best.bic)
+
+
+# --- the level compared inside the data (anchor) ---------------------------------------------
+
+def test_an_anchored_law_is_the_same_law_with_its_level_at_the_anchor():
+    import sympy
+
+    x = sympy.Symbol("x")
+    for name, law in LAWS.items():
+        about, how = anchored_law(name, 16.0)
+        if how is None:  # several variables, or no constant that scales or shifts the law
+            assert about is law and name not in GROWTH_LAWS
+            continue
+        assert law.variables == ("x",) and how["x"] == 16.0 and how["constant"] in law.params, name
+        expr, symbols = about.parametrized()
+        values = {s: 0.3 + 0.17 * i for i, s in enumerate(symbols)}
+        anchor = symbols[law.params.index(how["constant"])]
+        # at the anchor the law's value is the anchored constant, whatever the others are
+        assert float(expr.subs(values).subs(x, 16.0)) == pytest.approx(values[anchor]), name
+        assert about.name == law.name and about.params == law.params
+    power, how = anchored_law("power", 16.0)
+    assert how == {"x": 16.0, "constant": "a", "kind": "scale"}
+    line, how = anchored_law("linear", 10.0)
+    assert how == {"x": 10.0, "constant": "b", "kind": "offset"}
+    start = power.initial(np.array([8.0, 16, 32]), 27.0 * np.array([8.0, 16, 32]) ** 0.35)
+    assert start[0] == pytest.approx(27.0 * 16 ** 0.35, rel=0.05)  # the guess is moved to the anchor too
+
+
+def test_anchoring_changes_no_fit_and_makes_the_level_well_known():
+    rng = np.random.default_rng(8)
+    runs, new = _power(rng, FIT_AT, 5, spread=0.35), _power(rng, NEW_AT, 5, spread=0.35)
+    assert anchor_point(runs) == 16.0  # the setting nearest the middle, on the log scale
+    plain = fit_group_runs("power", runs, shared=("b",), scatter="varying")
+    about = fit_group_runs("power", runs, shared=("b",), scatter="varying", anchor="centre")
+    assert about.dispersion_design["anchor"] == {"x": 16.0, "constant": "a", "kind": "scale"}
+    assert plain.dispersion_design["anchor"] is None
+    assert about.value("b") == pytest.approx(plain.value("b"), rel=1e-6)
+    assert about.bic == pytest.approx(plain.bic, rel=1e-6)
+    for g in runs:  # the constant is the law's value at 16, and far better known than at x = 1
+        assert about.value("a", g) == pytest.approx(plain.value("a", g) * 16.0 ** plain.value("b"), rel=1e-5)
+        assert about.error("a", g) / about.value("a", g) < 0.5 * plain.error("a", g) / plain.value("a", g)
+    centre_plain, _ = group_parts(plain, new)
+    centre_about, _ = group_parts(about, new)
+    assert centre_about == pytest.approx(centre_plain, rel=1e-6)
+    assert heldout_test(about, new).d2 == pytest.approx(heldout_test(plain, new).d2, rel=1e-4)
+    assert fit_group_runs("power", runs, anchor=12.0).dispersion_design["anchor"]["x"] == 12.0
+    with pytest.raises(ValueError, match="anchor is None"):
+        fit_group_runs("power", runs, anchor="middle")
+
+
+def test_anchored_the_verdict_can_say_which_constant_differs():
+    """One exponent, an amplitude for each group: at x = 1 the data cannot tell that from one
+    amplitude and an exponent for each, and the verdict names neither; at the middle of the
+    data the groups' levels plainly differ, and it says so."""
+    rng = np.random.default_rng(9)
+    runs = _power(rng, FIT_AT, 10, spread=0.35)
+    names = ("a", "b")
+    at_one = compare_sharing_runs("power", runs, scatter="varying")
+    assert sharing_verdict(at_one, names).shared is None
+    at_middle = compare_sharing_runs("power", runs, scatter="varying", anchor="centre")
+    verdict = sharing_verdict(at_middle, names, labels={"a": "the level at x = 16 (a)"})
+    assert verdict.shared == ("b",) and verdict.differ == ("a",) and verdict.decided_by == "tests"
+    assert "differ in the level at x = 16 (a) and are not distinguished in b" in verdict.note
+    # the tie on the exponent is the same question either way
+    assert at_middle.entry(("b",)).lr_stat == pytest.approx(at_one.entry(("b",)).lr_stat, rel=1e-4)
+    assert at_middle.entry(("a",)).p_value < 0.001 < at_one.entry(("a",)).p_value
+

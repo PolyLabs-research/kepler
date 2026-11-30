@@ -14,6 +14,9 @@ known to be shared or not. Three ways are scored:
               the tie tested by F on its degrees of freedom
     varying   compare_sharing_runs(..., scatter="varying"): a level of variance for each group
               and a power of the setting's mean, the tie's p by simulation
+    anchored  varying, with anchor="centre": the law written about the middle of the settings,
+              so that the first constant is the law's value there and not at x = 1 (x = 0).
+              The fits are the same; the tie on that constant, and so the verdict, is not.
 
 For each: how often the test of a tie that is true rejects it (it should be the level), which
 sharing pattern is chosen, how often the shared constant's 95% interval holds the truth, and,
@@ -98,7 +101,7 @@ SITUATIONS = {
         "mean": lambda x, a, b: a * x ** b, "draw": _lognormal((0.2, 0.2, 0.2))},
 }
 RUNS = (3, 5, 10)
-METHODS = ("today", "pooled", "varying")
+METHODS = ("today", "pooled", "varying", "anchored")
 TIE = ("b",)  # the tie every situation scores
 
 
@@ -117,9 +120,9 @@ def grade(verdict, truth: tuple) -> str:
     return "false" if set(truth) - set(verdict.shared) else "hidden"
 
 
-def cell(name: str, runs: int, replicates: int, salt: int) -> dict:
+def cell(name: str, runs: int, replicates: int, salt: int, methods=METHODS) -> dict:
     situation = SITUATIONS[name]
-    counts = {m: _empty() for m in METHODS}
+    counts = {m: _empty() for m in methods}
     skipped = 0
     truth = tuple(situation["truth"])
     for replicate in range(replicates):
@@ -137,7 +140,7 @@ def cell(name: str, runs: int, replicates: int, salt: int) -> dict:
         if not positive:
             skipped += 1  # a value at or below zero: the log scale would not have been chosen
             continue
-        for method in METHODS:
+        for method in methods:
             c = counts[method]
             try:
                 if method == "today":
@@ -150,6 +153,8 @@ def cell(name: str, runs: int, replicates: int, salt: int) -> dict:
                         continue
                     sharing = compare_sharing(situation["law"], xs, ys, labels, sigma=own, space="log",
                                               absolute_sigma=True)
+                elif method == "anchored":
+                    sharing = compare_sharing_runs(situation["law"], seen, scatter="varying", anchor="centre")
                 else:
                     sharing = compare_sharing_runs(situation["law"], seen, scatter=method)
             except (ValueError, FloatingPointError, np.linalg.LinAlgError):
@@ -207,38 +212,37 @@ def _f(value, digits: int = 3) -> str:
 
 
 def render(result: dict) -> str:
+    methods = [m for m in METHODS if m in result["cells"][0]]
+    held = [m for m in methods if m != "today"]
     lines = [f"# Groups: salt {result['salt']}, {result['replicates']} questions per cell", ""]
     if result.get("judged"):
         j = result["judged"]
-        lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml [groups].", "",
+        lines += [f"**{'PASSED' if j['passed'] else 'FAILED'}** against benchmark/marks.toml "
+                  f"[{result.get('marks', 'groups')}].", "",
                   "| Check | Value | Mark | |", "| --- | --- | --- | --- |"]
         for name, c in j["checks"].items():
             mark = f"{c['mark'][0]} to {c['mark'][1]}" if c["op"] == "in" else f"{c['op']} {c['mark']}"
             lines.append(f"| {name} | {c['value']:.4f} | {mark} | {'pass' if c['passed'] else 'FAIL'} |")
         lines.append("")
+    each = " / ".join(methods)
     lines += ["The test that the groups share the exponent (rate), at the 1% level: where they do it "
               "should reject 1% of the time; in \"exponent differs\" they do not, and the more the "
-              "better. Then how often the true sharing pattern is the one chosen, how often the "
-              "shared constant's 95% interval holds the truth, and the held-out test of the true "
-              "pattern's fit over every group's new settings at the 1% level.", "",
-              "| Situation | Runs | Tie rejected at 1%: today | pooled | varying | True pattern chosen: "
-              "today | pooled | varying | Coverage: today | pooled | varying | Held out rejected at "
-              "1%: pooled | varying |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "better. Then how often the shared constant's 95% interval holds the truth, and the "
+              "held-out test of the true pattern's fit over every group's new settings at the 1% "
+              f"level. Each cell: {each}" + (f" (held out: {' / '.join(held)})." if held else "."), "",
+              "| Situation | Runs | Tie rejected at 1% | Coverage | Held out rejected at 1% |",
+              "| --- | --- | --- | --- | --- |"]
     for c in result["cells"]:
-        t, p, v = (c[m] for m in METHODS)
-        right = [m["chosen"].get(c["truth"], 0.0) if m["chosen"] else None for m in (t, p, v)]
         lines.append(
-            f"| {c['situation']} | {c['runs']} | {_f(t['tie_reject_1'])} | {_f(p['tie_reject_1'])} | "
-            f"{_f(v['tie_reject_1'])} | {_f(right[0], 2)} | {_f(right[1], 2)} | {_f(right[2], 2)} | "
-            f"{_f(t['coverage'])} | {_f(p['coverage'])} | {_f(v['coverage'])} | {_f(p['held_reject_1'])} | "
-            f"{_f(v['held_reject_1'])} |")
+            f"| {c['situation']} | {c['runs']} | " + " / ".join(_f(c[m]["tie_reject_1"]) for m in methods)
+            + " | " + " / ".join(_f(c[m]["coverage"]) for m in methods)
+            + " | " + (" / ".join(_f(c[m]["held_reject_1"]) for m in held) or "-") + " |")
     lines += ["", "The verdict (right / undecided / hidden / false, as shares of the questions; `false` is "
               "the one that claims a difference which is not there):", "",
-              "| Situation | Runs | today | pooled | varying |", "| --- | --- | --- | --- | --- |"]
+              "| Situation | Runs | " + " | ".join(methods) + " |", "| --- | --- |" + " --- |" * len(methods)]
     for c in result["cells"]:
         cells = [" / ".join(f"{c[m]['verdict'][k]:.2f}" for k in ("right", "undecided", "hidden", "false"))
-                 for m in METHODS]
+                 for m in methods]
         lines.append(f"| {c['situation']} | {c['runs']} | " + " | ".join(cells) + " |")
     lines += ["", f"Kepler {result['code']['commit']} (uncommitted changes: {result['code']['dirty']}), "
               f"Python {result['python']}, {result['seconds']:.0f} s.", ""]
@@ -292,6 +296,9 @@ def judge(result: dict, marks: dict) -> dict:
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
 
+JUDGES = {"groups": judge}
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--salt", type=int, required=True)
@@ -299,22 +306,25 @@ def main(argv=None) -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--judge", action="store_true")
     parser.add_argument("--situations", default=None, help="some of them, separated by ';'")
+    parser.add_argument("--methods", default=",".join(METHODS), help="some of them, separated by ','")
+    parser.add_argument("--marks", default="groups", choices=sorted(JUDGES))
     args = parser.parse_args(argv)
+    methods = tuple(m for m in METHODS if m in args.methods.split(","))
     began = time.time()
     cells = []
     names = args.situations.split(";") if args.situations else list(SITUATIONS)
     for name in names:
         for runs in RUNS:
-            cells.append(cell(name, runs, args.replicates, args.salt))
+            cells.append(cell(name, runs, args.replicates, args.salt, methods))
             c = cells[-1]
-            print(f"{name} runs={runs}: tie rejected today {_f(c['today']['tie_reject_1'])} pooled "
-                  f"{_f(c['pooled']['tie_reject_1'])} varying {_f(c['varying']['tie_reject_1'])}; held out "
-                  f"{_f(c['pooled']['held_reject_1'])} {_f(c['varying']['held_reject_1'])}",
-                  file=sys.stderr, flush=True)
+            print(f"{name} runs={runs}: " + "; ".join(
+                f"{m} tie {_f(c[m]['tie_reject_1'])} right {_f(c[m]['verdict']['right'], 2)} "
+                f"false {_f(c[m]['verdict']['false'], 2)}" for m in methods), file=sys.stderr, flush=True)
     result = {"salt": args.salt, "replicates": args.replicates, "cells": cells, "code": _commit(),
               "python": platform.python_version(), "seconds": time.time() - began}
     if args.judge:
-        result["judged"] = judge(result, tomllib.loads((HERE / "marks.toml").read_text())["groups"])
+        result["judged"] = JUDGES[args.marks](result, tomllib.loads((HERE / "marks.toml").read_text())[args.marks])
+        result["marks"] = args.marks
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.with_suffix(".json").write_text(json.dumps(result, indent=1))
     args.out.with_suffix(".md").write_text(render(result))
