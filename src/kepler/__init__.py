@@ -34,6 +34,15 @@ from kepler.fitting import (
 from kepler.integer_laws import IntegerLaw, find_integer_laws
 from kepler.invariants import Invariant, Invariants, find_invariants
 from kepler.joint import GroupFit, Sharing, compare_sharing, fit_groups
+from kepler.groups import (
+    compare_sharing_runs,
+    fit_group_runs,
+    group_heldout_statistic,
+    group_parts,
+    sharing_verdict,
+    stack_order,
+    SharingVerdict,
+)
 from kepler.laws import FSS_LAWS, GROWTH_LAWS, LAWS, PROBABILITY_LAWS, TIME_LAWS, Law, get_law
 from kepler.tallies import Tallies, covariance_parts, fit_tally, tally, tally_heldout_statistic
 from kepler.replicates import ReplicateComparison, ReplicateFit, compare_replicates, fit_replicates
@@ -96,6 +105,13 @@ __all__ = [
     "fit",
     "fit_distribution",
     "fit_groups",
+    "fit_group_runs",
+    "compare_sharing_runs",
+    "group_heldout_statistic",
+    "group_parts",
+    "stack_order",
+    "sharing_verdict",
+    "SharingVerdict",
     "fit_replicates",
     "fit_runs",
     "fit_tally",
