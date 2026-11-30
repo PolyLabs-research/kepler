@@ -63,6 +63,18 @@ constants. Pooled: d^2 / m ~ F(m, nu) with everything but the new means fixed be
 Varying: the variance function is fitted again to the fit settings' runs and the new settings'
 runs together, and the p comes from simulating the whole procedure.
 
+Where the level is compared. A power law's amplitude a is its value at x = 1 and an
+exponential's its value at x = 0, which for most data is far outside what was measured. Out
+there the amplitude and the exponent trade off, and "one exponent, an amplitude for each group"
+cannot be told from "one amplitude, an exponent for each": in the benchmark the verdict could
+not say which of the two differed nine times in ten. `anchor` writes the law about a point
+inside the data instead, a (x / x0)^b for a x^b, so that its first constant is the law's value
+at x0. The fits and their predictions are the same; what changes is the question the tie on
+that constant asks, from "do the groups' curves meet at x = 1?" to "are the groups level with
+each other where they were measured?". `anchor="centre"` takes x0 at the middle of the
+settings (anchor_point); a number takes it there. A law is anchored through whichever constant
+scales it (a in a x^b) or shifts it (b in a x + b); a law with neither is left as it is.
+
 What this does not handle. Robust summaries; counts and successes (kepler.fit_groups takes
 their likelihoods, with no dispersion from runs); groups whose runs are not independent of each
 other.
@@ -76,11 +88,12 @@ from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
+import sympy
 from scipy import stats
 
-from kepler.fitting import _on_link, information
+from kepler.fitting import _on_link, _proportional, information
 from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups
-from kepler.laws import Law, get_law
+from kepler.laws import X, Law, get_law
 from kepler.ranking import OCCAM_WINDOW, occam_order
 from kepler.runs import SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _seed, heldout_statistic
 
@@ -220,6 +233,80 @@ def _sum_dof(X: np.ndarray, nu: np.ndarray, weights: np.ndarray) -> float:
 
 
 # =============================================================================
+# A law written about a point inside the data
+# =============================================================================
+
+def anchor_point(runs: Mapping[str, Runs]) -> float:
+    """The setting at the middle of the data: the one nearest the run-weighted mean of every
+    group's settings, on the log scale when every x is positive (the smaller of two as near)."""
+    stack = _stack(runs)
+    place = np.log(stack.x) if np.all(stack.x > 0) else stack.x
+    centre = float(np.sum(stack.counts * place) / np.sum(stack.counts))
+    order = np.lexsort((stack.x, np.abs(place - centre)))
+    return float(stack.x[order[0]])
+
+
+def _anchor_constant(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optional[Tuple[int, str]]:
+    """(which constant, "scale" or "offset"): the first the law is proportional to, or else
+    the first that is added to it; None when it has neither."""
+    for i, symbol in enumerate(symbols):
+        if _proportional(expr, symbol):
+            return i, "scale"
+    for i, symbol in enumerate(symbols):
+        try:
+            if sympy.simplify(sympy.diff(expr, symbol) - 1) == 0:
+                return i, "offset"
+        except Exception:  # simplify can fail on unusual expressions: then not this constant
+            continue
+    return None
+
+
+def anchored_law(law: Union[str, Law], x0: float) -> Tuple[Law, Optional[dict]]:
+    """(`law` written about x0, what was done): the same law with the constant that scales or
+    shifts it replaced by the law's value at x0, under the same name. {"x": x0, "constant":
+    its name, "kind": "scale" or "offset"}; (the law itself, None) when it has no such constant
+    or is not a law of x alone."""
+    law = law if isinstance(law, Law) else get_law(law)
+    if law.variables != ("x",):
+        return law, None
+    expr, symbols = law.parametrized()
+    found = _anchor_constant(expr, symbols)
+    if found is None:
+        return law, None
+    i, kind = found
+    symbol, at = symbols[i], sympy.Float(float(x0))
+    if kind == "scale":
+        unit = expr.subs(symbol, 1)
+        written = symbol * unit / unit.subs(X, at)
+    else:
+        rest = expr.subs(symbol, 0)
+        written = symbol + rest - rest.subs(X, at)
+    value = sympy.lambdify([X, *symbols], expr, "numpy")
+
+    def guess(x, y, base=law.guess, i=i, value=value, at=float(x0)):
+        values = [float(v) for v in base(x, y)]
+        with np.errstate(all="ignore"):
+            level = float(value(at, *values))
+        if math.isfinite(level):
+            values[i] = level
+        return values
+
+    described = f"{law.description}, written about x = {float(x0):g} ({law.params[i]} is its value there)"
+    return (dataclasses.replace(law, formula=str(written), guess=guess, description=described),
+            {"x": float(x0), "constant": law.params[i], "kind": kind})
+
+
+def _resolve(skeleton: Union[str, Law], runs: Mapping[str, Runs], anchor) -> Tuple[Law, Optional[dict]]:
+    law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
+    if anchor is None:
+        return law, None
+    x0 = anchor_point(runs) if isinstance(anchor, str) else float(anchor)
+    if isinstance(anchor, str) and anchor != "centre":
+        raise ValueError(f"anchor is None, \"centre\" or a value of x (got {anchor!r})")
+    return anchored_law(law, x0)
+
+
+# =============================================================================
 # Fitting
 # =============================================================================
 
@@ -239,15 +326,19 @@ def _joint(fit: GroupFit, index: np.ndarray, x: np.ndarray) -> Tuple[np.ndarray,
 
 
 def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: Sequence[str] = (), *,
-                   scatter: str = "pooled", max_nfev: int = 2000) -> GroupFit:
+                   scatter: str = "pooled", anchor: Union[None, str, float] = None,
+                   max_nfev: int = 2000) -> GroupFit:
     """`skeleton` fitted to every group's runs at once, the `shared` constants common to the
     groups and the rest each group's own (`name[group]`), with errors from the runs (module
     docstring). The GroupFit carries `error_dof` and `dispersion_design`, which heldout_test()
     and compare_sharing_runs() use; `fit_for(group)` gives one group's law as a Fit, for predict
     and intervals. Without repeated runs that differ the fit is kepler.fit_groups' unweighted
-    one, with its errors from the scatter about the law."""
+    one, with its errors from the scatter about the law. `anchor` ("centre", or a value of x)
+    writes the law about that point, so that the constant that scales or shifts it is the
+    law's value there ("Where the level is compared" in the module docstring)."""
     if scatter not in SCATTER:
         raise ValueError(f"scatter must be one of {SCATTER} (got {scatter!r})")
+    skeleton, anchored = _resolve(skeleton, runs, anchor)
     stack = _stack(runs)
     if len(stack.groups) < 2:
         raise ValueError("a joint fit needs at least two groups")
@@ -283,6 +374,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
         "s2": stack.s2.tolist(), "nu": stack.nu.tolist(),
         "z": None if z is None else z.tolist(), "zbar": zbar, "terms": names, "beta": beta.tolist(),
         "influence": influence.tolist(), "sum_of_squares": float(np.sum(stack.counts * (stack.centre - centre) ** 2)),
+        "anchor": anchored,
     }
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, noise_variance=pooled,
@@ -343,14 +435,17 @@ def _tie_test(free: GroupFit, tied: GroupFit, q: int, simulations: int) -> Tuple
 
 def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
                          patterns: Optional[Sequence[Sequence[str]]] = None, *, scatter: str = "pooled",
+                         anchor: Union[None, str, float] = None,
                          occam_window: float = OCCAM_WINDOW, simulations: int = 4000,
                          max_nfev: int = 2000) -> Sharing:
     """Every sharing pattern of `skeleton` across the groups (each subset of its constants,
     unless `patterns` names some), fitted to the runs with the same errors, and which the data
     support (module docstring): a kepler.Sharing. Each entry's `p_value` is the test of its
     ties against sharing nothing, `lr_stat` that test's statistic times the number of constants
-    tied away (as a chi-square would read), and `fit` the GroupFit."""
-    law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
+    tied away (as a chi-square would read), and `fit` the GroupFit. `anchor` ("centre", or a
+    value of x) compares the groups' level there and not at the law's own origin; each fit's
+    `dispersion_design["anchor"]` says which constant that is."""
+    law, _ = _resolve(skeleton, runs, anchor)
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]
     patterns = [tuple(p) for p in patterns]
@@ -430,10 +525,11 @@ class SharingVerdict:
 
 
 def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None, *, alpha: float = 0.01,
-                    margin: float = 10.0) -> SharingVerdict:
+                    margin: float = 10.0, labels: Optional[Mapping[str, str]] = None) -> SharingVerdict:
     """What a Sharing's tests support at level `alpha` (module docstring). `constants`: the
     law's constants, in order (taken from the patterns when left out). `margin`: how many BIC
-    points must separate two accounts before BIC is let choose between them."""
+    points must separate two accounts before BIC is let choose between them. `labels`: what
+    to call a constant in the note (an anchored law's "a" is "the level at x = 16")."""
     usable = [e for e in sharing.entries if e.eligible and e.p_value is not None]
     names = tuple(constants) if constants is not None else tuple(
         dict.fromkeys(c for e in sharing.entries for c in e.shared))
@@ -444,7 +540,8 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
     sets = [set(e.shared) for e in kept]
     largest = [e for e in kept if not any(set(e.shared) < other for other in sets)]
     candidates = tuple(order(e.shared) for e in largest)
-    words = lambda p: ", ".join(p) if p else "nothing"  # noqa: E731
+    called = dict(labels or {})
+    words = lambda p: ", ".join(called.get(c, c) for c in p) if p else "nothing"  # noqa: E731
     if not largest:
         return SharingVerdict(None, (), (), "", "every sharing pattern failed, sharing nothing included")
     chosen, decided_by = None, ""

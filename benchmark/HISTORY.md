@@ -594,3 +594,59 @@ data do not tell an amplitude apart from an exponent, and it says so; where the 
 well separated (a rate, with the amplitude at x = 0 close to the data) it is right 99% of the
 time. The run was made from a second checkout of the marks' commit.
 
+## Groups, the level compared inside the data (anchor): a look and a registered run, 2026-11-30: PASSED
+
+The limit the registered run above measured: where the groups share an exponent and have an
+amplitude each, the verdict was right 2% to 10% of the time and undecided 88% to 95%. A power
+law's amplitude is its value at x = 1, far from data at x = 8 to 32, and out there it trades off
+with the exponent, so that "one exponent, an amplitude each" cannot be told from "one
+amplitude, an exponent each". `anchor="centre"` writes the law about the middle of the settings
+(a (x / 16)^b), through whichever constant scales or shifts it, so that the constant is the
+law's value there. No fit changes, nor the tie on the exponent; the tie on the first constant
+now asks whether the groups are level with each other where they were measured. `groups.py`
+scores it as a fourth way, "anchored", beside "varying" (the same without the anchor).
+
+On a scratch stream first (954, 150 questions per cell): right 94% to 100% in "shared
+exponent", false at most 3%.
+
+**First look** (salt 53, 400 questions per cell, Kepler 31c2fa1, `results/groups-anchored-look.md`;
+a first attempt at 1000 per cell was stopped after a minute and a half of computing, when four
+other jobs on the machine left it an eighth of a core). The verdict names the true pattern,
+varying / anchored, at 3, 5 and 10 runs:
+
+| | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| shared exponent | 2% / 91% | 3% / 98% | 10% / 99% |
+| all shared | 99% / 99% | 99% / 99% | 98% / 99% |
+| groups scatter differently | 2% / 57% | 2% / 91% | 6% / 99% |
+| scatter follows the mean | 98% / 99% | 99% / 99% | 99% / 99% |
+| exponent differs (nothing shared) | 2% / 24% | 4% / 45% | 29% / 86% |
+
+Anchored, it is undecided in at most 0.25% of the questions of any cell (unanchored: up to 95%),
+and claims a difference that is not there at most 1.3% of the time. What is left when it is not
+right is "hidden": with 3 runs the levels' difference, or the exponents', is often too small to
+show, and it says "not distinguished". The tie on the exponent is rejected as before (0.8% on
+average where it is true, 1.3% at worst), and tying everything where one law holds for all,
+1.0% to 1.25%. The marks for a registered run were written after this look (`marks.toml`
+[groups_anchored]).
+
+**Registered run: PASSED** (salt 54, 1000 questions per cell, Kepler e142659 with a clean tree,
+`results/groups-anchored-registered.md`), against `marks.toml` [groups_anchored]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| false_verdict_cell_max | 0.0170 | <= 0.03 | pass |
+| undecided_cell_max | 0.0050 | <= 0.02 | pass |
+| right_mean | 0.9400 | >= 0.85 | pass |
+| right_with_5_or_more_runs_min | 0.9200 | >= 0.8 | pass |
+| gain_over_unanchored | 0.8453 | >= 0.5 | pass |
+| tie_reject_1_cell_max | 0.0170 | <= 0.025 | pass |
+| all_ties_reject_1_max | 0.0090 | <= 0.025 | pass |
+| right_where_exponents_differ_at_10_runs | 0.8620 | >= 0.7 | pass |
+
+Where the groups share an exponent and have an amplitude each, the verdict names that, at 3, 5
+and 10 runs, 90%, 98% and 99% of the time (unanchored 2%, 4%, 10%), and with groups that
+scatter differently 56%, 92% and 99% (3%, 2%, 6%). It is undecided in at most 0.5% of the
+questions of any cell. What it gets wrong it gets wrong by saying too little: with 3 runs the
+levels' difference is often not shown, and the groups are then "not distinguished".
+

@@ -35,6 +35,8 @@ from kepler.integer_laws import IntegerLaw, find_integer_laws
 from kepler.invariants import Invariant, Invariants, find_invariants
 from kepler.joint import GroupFit, Sharing, compare_sharing, fit_groups
 from kepler.groups import (
+    anchor_point,
+    anchored_law,
     compare_sharing_runs,
     fit_group_runs,
     group_heldout_statistic,
@@ -106,6 +108,8 @@ __all__ = [
     "fit_distribution",
     "fit_groups",
     "fit_group_runs",
+    "anchor_point",
+    "anchored_law",
     "compare_sharing_runs",
     "group_heldout_statistic",
     "group_parts",

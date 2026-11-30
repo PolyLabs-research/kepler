@@ -240,3 +240,39 @@ pooled_follows_mean_tie_reject_1_min = 0.03
 varying_power_at_10_runs_min = 0.75
 varying_power_below_pooled_max = 0.05
 
+[groups_anchored]
+# benchmark/groups.py --methods varying,anchored, registered run: salt 54 (no run has used it),
+# 1000 questions per cell (the machine is shared; the look had 400), the 15 cells. Written
+# 2026-11-30 after one look (salt 53, 400 questions per cell, results/groups-anchored-look.md)
+# and before the registered run. "anchored" is compare_sharing_runs(..., scatter="varying",
+# anchor="centre") as it is at the commit of these marks, and "varying" the same without the
+# anchor (the registered [groups] method). The verdict is sharing_verdict at the 1% level with
+# a BIC margin of 10.
+#
+# Anchored, the verdict says the groups differ in a constant they in truth share at most 3% of
+# the time in every cell where the exponent is shared (the look's worst: 1.3%), and is
+# undecided at most 2% of the time in every one of the 15 cells (the look's worst: 0.25%;
+# unanchored, up to 95%).
+false_verdict_cell_max = 0.03
+undecided_cell_max = 0.02
+# It names the true pattern at least 85% of the time averaged over the twelve cells where the
+# exponent is shared (the look: 94%), and at least 80% of the time in each of the four cells
+# with 5 or 10 runs where the groups share an exponent and have an amplitude each ("shared
+# exponent" and "groups scatter differently"; the look: 91% to 99%). With 3 runs it often
+# cannot show that the levels differ (the look: 91% and 57%), and that is not marked.
+right_mean_min = 0.85
+right_with_5_or_more_runs_min = 0.80
+# What the anchor is for: over the six cells of those two situations the true pattern is named
+# more often anchored than not, by at least half the questions on average (the look: 0.85).
+gain_over_unanchored_min = 0.5
+# The tests themselves. The tie on the exponent is the same question either way: rejected at
+# the 1% level at most 2.5% of the time in every cell where it is true (the look's worst: 1.3%;
+# 1000 questions leave 0.3% of Monte Carlo error on 1%). Where one law holds for all the groups
+# ("all shared"), tying every constant is rejected at most 2.5% of the time (the look: 1.0% to
+# 1.25%): this is the test that now asks whether the groups are level inside the data.
+tie_reject_1_cell_max = 0.025
+all_ties_reject_1_max = 0.025
+# Where the exponents differ, and with them the levels, with 10 runs the verdict says so (names
+# nothing as shared) at least 70% of the time (the look: 86%; unanchored 29%).
+right_where_exponents_differ_at_10_runs_min = 0.70
+
