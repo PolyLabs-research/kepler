@@ -81,6 +81,12 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   at 0.7% to 1.5% (a registered run). `sharing_verdict` then claims a difference that is not
   there at most 1.5% of the time, and says "undecided" where the data cannot tell which
   constant differs.
+- That "undecided" was the usual answer for a power law (88% to 95% of the time where the
+  groups share an exponent and have an amplitude each), because its amplitude is its value at
+  x = 1, far from the data. With the law written about the middle of the settings
+  (`anchor="centre"`) the verdict names the true pattern 90% to 99% of the time there, is
+  undecided at most 0.5% of the time, and claims a difference that is not there at most 1.7% of
+  the time (a registered run).
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the

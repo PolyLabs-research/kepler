@@ -232,6 +232,19 @@ or by simulation when the scatter varies), which does not depend on how the law 
 distinguished": BIC's pick between two patterns with as many constants each is a coin's when
 the data cannot tell them apart.
 
+Compare the groups' level inside the data. A power law's amplitude is its value at x = 1, an
+exponential's at x = 0, usually far from anything measured, where it trades off with the
+exponent. `anchor="centre"` (or a value of x) writes the law about a point inside the data,
+`a*(x/16)**b` for `a*x**b`, so that its first constant is the law's value there:
+
+```python
+s = kepler.compare_sharing_runs("power", runs, scatter="varying", anchor="centre")
+kepler.sharing_verdict(s, ("a", "b"), labels={"a": "the level at x = 16 (a)"}).note
+```
+
+No fit changes; the tie on that constant now asks whether the groups are level with each other
+where they were measured.
+
 ### Laws over time, and distributions
 
 - Laws over time (`TIME_LAWS`): `relaxation` c + a e^(-x/tau), `stretched_exponential`, and
