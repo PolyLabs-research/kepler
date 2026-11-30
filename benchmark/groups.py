@@ -246,7 +246,50 @@ def render(result: dict) -> str:
 
 
 def judge(result: dict, marks: dict) -> dict:
-    raise NotImplementedError("no marks have been written for this benchmark yet")
+    """The registered run against benchmark/marks.toml [groups]."""
+    cells = result["cells"]
+    shared = [c for c in cells if c["situation"] != "exponent differs"]
+    plain = [c for c in shared if c["situation"] in ("shared exponent", "all shared")]
+    sinking = [c for c in shared if c["situation"] == "scatter follows the mean"]
+    differs = [c for c in cells if c["situation"] == "exponent differs"]
+    col = lambda rows, method, key: [c[method][key] for c in rows]  # noqa: E731
+    mean = lambda values: float(np.mean(values))  # noqa: E731
+    power = {c["runs"]: (c["pooled"]["tie_reject_1"], c["varying"]["tie_reject_1"]) for c in differs}
+    checks = {
+        "varying_tie_reject_1_cell_max": (max(col(shared, "varying", "tie_reject_1")), "<=",
+                                          marks["varying_tie_reject_1_cell_max"]),
+        "varying_tie_reject_1_mean": (mean(col(shared, "varying", "tie_reject_1")), "in",
+                                      [marks["varying_tie_reject_1_mean_low"],
+                                       marks["varying_tie_reject_1_mean_high"]]),
+        "varying_tie_reject_5_cell_max": (max(col(shared, "varying", "tie_reject_5")), "<=",
+                                          marks["varying_tie_reject_5_cell_max"]),
+        "varying_coverage_min": (min(col(shared, "varying", "coverage")), ">=", marks["varying_coverage_min"]),
+        "varying_held_reject_1_cell_max": (max(col(shared, "varying", "held_reject_1")), "<=",
+                                           marks["varying_held_reject_1_cell_max"]),
+        "varying_held_reject_1_mean": (mean(col(shared, "varying", "held_reject_1")), "in",
+                                       [marks["varying_held_reject_1_mean_low"],
+                                        marks["varying_held_reject_1_mean_high"]]),
+        "varying_false_verdict_cell_max": (max(c["varying"]["verdict"]["false"] for c in shared), "<=",
+                                           marks["varying_false_verdict_cell_max"]),
+        "pooled_plain_tie_reject_1_cell_max": (max(col(plain, "pooled", "tie_reject_1")), "<=",
+                                               marks["pooled_plain_tie_reject_1_cell_max"]),
+        "pooled_plain_held_reject_1_cell_max": (max(col(plain, "pooled", "held_reject_1")), "<=",
+                                                marks["pooled_plain_held_reject_1_cell_max"]),
+        "today_tie_reject_1_at_3_runs": (mean([c["today"]["tie_reject_1"] for c in shared if c["runs"] == 3]),
+                                         ">=", marks["today_tie_reject_1_at_3_runs_min"]),
+        "pooled_follows_mean_held_reject_1": (mean(col(sinking, "pooled", "held_reject_1")), ">=",
+                                              marks["pooled_follows_mean_held_reject_1_min"]),
+        "pooled_follows_mean_tie_reject_1": (mean(col(sinking, "pooled", "tie_reject_1")), ">=",
+                                             marks["pooled_follows_mean_tie_reject_1_min"]),
+        "varying_power_at_10_runs": (power[10][1], ">=", marks["varying_power_at_10_runs_min"]),
+        "varying_power_below_pooled": (max(p - v for p, v in power.values()), "<=",
+                                       marks["varying_power_below_pooled_max"]),
+    }
+    out = {}
+    for name, (value, op, mark) in checks.items():
+        ok = value <= mark if op == "<=" else value >= mark if op == ">=" else mark[0] <= value <= mark[1]
+        out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(ok)}
+    return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
 
 def main(argv=None) -> None:

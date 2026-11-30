@@ -208,6 +208,30 @@ that grows; Poisson counts pay a little for it (0.8% to 1.7%, where one dispersi
   with an Occam window and by a likelihood-ratio p-value against sharing nothing: "is the
   exponent universal across lattices?" `GroupFit.fit_for("hexagon")` predicts like any fit.
 
+### Groups, from repeated runs
+
+`compare_sharing` takes each row's error as given and exact. With errors made from a few runs
+that splits groups apart: with each setting's own error from three runs, groups that share an
+exponent are said to differ a third of the time at the 1% level (`benchmark/groups.py`).
+`kepler.groups` makes the errors from the runs, as `kepler.runs` does, and uses the same errors
+for every pattern:
+
+```python
+runs = {"square": kepler.summarise(x1, y1, "log"), "hexagon": kepler.summarise(x2, y2, "log")}
+f = kepler.fit_group_runs("power", runs, shared=("b",))       # one exponent, an amplitude a group
+s = kepler.compare_sharing_runs("power", runs)                # every pattern, each tie tested
+kepler.sharing_verdict(s, ("a", "b")).note                    # what the tests support, no more
+kepler.heldout_test(f, new_runs)                              # every group's new settings at once
+kepler.intervals(f.fit_for("hexagon"))                        # one group's constants
+```
+
+`scatter="varying"` gives each group its own level of variance and lets the variance follow the
+setting's mean. A tie is tested by the extra sum of squares (F on the pooled degrees of freedom,
+or by simulation when the scatter varies), which does not depend on how the law is written.
+`sharing_verdict` reports a rejected tie as a difference and an unrejected one as "not
+distinguished": BIC's pick between two patterns with as many constants each is a coin's when
+the data cannot tell them apart.
+
 ### Laws over time, and distributions
 
 - Laws over time (`TIME_LAWS`): `relaxation` c + a e^(-x/tau), `stretched_exponential`, and

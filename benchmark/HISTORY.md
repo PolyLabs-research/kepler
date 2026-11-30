@@ -503,3 +503,53 @@ little power in that situation at these numbers of runs.
 The run was made from a second checkout of the marks' commit, so that work could go on in the
 first; the count run above was made the same way.
 
+## Groups (kepler.groups): a look, 2026-11-30
+
+`kepler.joint` fits one law across groups and compares which constants they share, with each
+row's error given and taken as exact. `kepler.groups` makes the errors from repeated runs (one
+variance pooled over every setting of every group, or "varying": a level for each group and a
+power of the setting's mean) and tests a tie by the extra sum of squares. `groups.py` scores
+both beside today's way (each setting's own standard error taken as exact, the likelihood ratio
+against the chi-square) for three groups at 3, 5 and 10 runs per setting, in five situations:
+an exponent the groups share with an amplitude each; one law for all; the shared exponent with
+groups that scatter differently; a rate shared where the scatter follows the mean; and
+exponents that differ, for power.
+
+Before the look, on scratch streams (951 to 953, 150 to 300 questions per cell): today's way
+rejected a true tie on the exponent 32% to 39% of the time at the 1% level with 3 runs. The
+pattern `compare_sharing` picks was also looked at: between "one exponent, an amplitude each"
+(true) and "one amplitude, an exponent each" (false), which have as many constants, BIC named
+the false one about three times in ten whatever the errors, since a power law's amplitude at
+x = 1 and its exponent trade off over x = 8 to 32. `sharing_verdict` was written for that: it
+reports what the tests support (a rejected tie is a difference; an unrejected one is "not
+distinguished") and names no pattern when the data allow several. "Exponent differs" was made
+less noisy (scatter 0.2, from 0.35) so that the tie on it can be rejected at all.
+
+**First look** (salt 51, 1000 questions per cell, Kepler 603ec60, `results/groups-look.md`). The
+tie on a shared exponent rejected at the 1% level, today / pooled / varying:
+
+| | 3 runs | 5 runs | 10 runs |
+| --- | --- | --- | --- |
+| shared exponent | 33.8% / 1.7% / 1.6% | 13.3% / 1.2% / 1.1% | 3.2% / 0.5% / 0.5% |
+| all shared | 31.0% / 1.1% / 1.0% | 9.7% / 1.0% / 0.8% | 3.6% / 1.3% / 1.3% |
+| groups scatter differently | 35.7% / 2.2% / 0.7% | 12.3% / 1.6% / 0.5% | 4.7% / 2.2% / 1.2% |
+| scatter follows the mean | 35.7% / 9.3% / 1.0% | 13.1% / 6.6% / 0.7% | 4.1% / 8.3% / 1.2% |
+
+Varying over those twelve cells: the tie rejected 0.97% of the time on average at the 1% level
+(1.6% at worst) and 4.8% at the 5% level (6.2% at worst); the shared constant's 95% interval
+holds the truth 94.1% to 96.8% of the time (today: 49% to 90%; pooled: 85% to 86% where the
+scatter follows the mean); the held-out test of the true pattern's fit, over nine new settings
+at once, rejects 0.98% of the time (1.3% at worst), where pooled rejects 2.1% to 3.2% when the
+groups scatter differently and 98% to 99% when the scatter follows the mean.
+
+The verdict claims a difference that is not there at most 1.7% of the time with varying, and
+31% to 36% of the time today with 3 runs. In "shared exponent" it is right 2% to 11% of the
+time and undecided 88% to 95%: with these data nobody can say whether it is the amplitude or
+the exponent that differs, and it says so. Where the constants are far from x's range (the
+rate in "scatter follows the mean") it is right 99% of the time.
+
+Power, where the exponents differ: the tie rejected at the 1% level 22%, 45% and 86% of the
+time with varying (pooled: 24%, 47%, 86%; today's 64%, 67% and 90% are bought with its false
+rejections). The marks for a registered run were written after this look (`marks.toml`
+[groups]).
+

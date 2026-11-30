@@ -193,3 +193,50 @@ varying_coverage_min = 0.925
 pooled_growing_reject_1_min = 0.25
 pooled_shrinking_reject_1_max = 0.003
 
+[groups]
+# benchmark/groups.py, registered run: salt 52 (no run has used it), 2000 questions per cell,
+# the 15 cells of the look (salt 51, results/groups-look.md). Written 2026-11-30 after that look,
+# the only one, and before the registered run. "varying" is compare_sharing_runs(...,
+# scatter="varying") and "pooled" compare_sharing_runs as they are at the commit of these marks;
+# "today" is kepler.compare_sharing with each setting's own standard error taken as exact.
+#
+# Varying, over the twelve cells where the groups share the exponent (rate). The test of that
+# tie rejects it at the 1% level at most 2% of the time in every cell (the look's worst: 1.6%)
+# and between 0.6% and 1.4% on average (the look: 0.97%); at the 5% level at most 7.5% in every
+# cell (the look's worst: 6.2%).
+varying_tie_reject_1_cell_max = 0.02
+varying_tie_reject_1_mean_low = 0.006
+varying_tie_reject_1_mean_high = 0.014
+varying_tie_reject_5_cell_max = 0.075
+# The shared constant's 95% interval holds the truth at least 92.5% of the time in every cell
+# (the look's worst: 94.1%).
+varying_coverage_min = 0.925
+# The held-out test of the true pattern's fit, every group's new settings at once, rejects at
+# the 1% level at most 2% of the time in every cell (the look's worst: 1.3%) and between 0.6% and
+# 1.4% on average (the look: 0.98%).
+varying_held_reject_1_cell_max = 0.02
+varying_held_reject_1_mean_low = 0.006
+varying_held_reject_1_mean_high = 0.014
+# sharing_verdict (1% level, BIC margin 10) says the groups differ in a constant they in truth
+# share at most 3% of the time in every cell (the look's worst: 1.7%; it rests on up to three
+# tests).
+varying_false_verdict_cell_max = 0.03
+# Pooled, where its model holds ("shared exponent" and "all shared", six cells): the tie
+# rejected at most 2.5% of the time in every cell (the look's worst: 1.7%), the held-out test at
+# most 2% (the look's worst: 1.3%).
+pooled_plain_tie_reject_1_cell_max = 0.025
+pooled_plain_held_reject_1_cell_max = 0.02
+# The claims about the other ways. Today's way with 3 runs per setting rejects a tie that is
+# true at the 1% level at least 15% of the time, averaged over the four situations (the look:
+# 31% to 36%). Pooled, where the scatter follows the mean, fails the held-out test of a true
+# fit at least half the time (the look: 98% to 99%) and rejects the true tie at least 3% of the
+# time (the look: 6.6% to 9.3%), averaged over its three cells.
+today_tie_reject_1_at_3_runs_min = 0.15
+pooled_follows_mean_held_reject_1_min = 0.5
+pooled_follows_mean_tie_reject_1_min = 0.03
+# What honesty costs in power. In "exponent differs" the tie is false: with 10 runs varying
+# rejects it at the 1% level at least 75% of the time (the look: 86%), and at no number of runs
+# is varying's share below pooled's by more than 5 points (the look: 1.9, 1.2 and 0.4).
+varying_power_at_10_runs_min = 0.75
+varying_power_below_pooled_max = 0.05
+
