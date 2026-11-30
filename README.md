@@ -212,9 +212,9 @@ that grows; Poisson counts pay a little for it (0.8% to 1.7%, where one dispersi
 
 `compare_sharing` takes each row's error as given and exact. With errors made from a few runs
 that splits groups apart: with each setting's own error from three runs, groups that share an
-exponent are said to differ a third of the time at the 1% level (`benchmark/groups.py`).
-`kepler.groups` makes the errors from the runs, as `kepler.runs` does, and uses the same errors
-for every pattern:
+exponent are said to differ a third of the time at the 1% level (`benchmark/groups.py`, a
+registered run: 32% to 36%; with the errors below, 0.6% to 1.35%). `kepler.groups` makes the
+errors from the runs, as `kepler.runs` does, and uses the same errors for every pattern:
 
 ```python
 runs = {"square": kepler.summarise(x1, y1, "log"), "hexagon": kepler.summarise(x2, y2, "log")}

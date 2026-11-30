@@ -21,6 +21,7 @@ python benchmark/robust.py --salt 11 --replicates 1000 --out benchmark/results/r
 python benchmark/xerrors.py --salt 21 --replicates 1000 --out benchmark/results/xerrors-look
 python benchmark/tallies.py --salt 31 --replicates 1000 --out benchmark/results/tallies-look
 python benchmark/scatter.py --salt 41 --replicates 1000 --out benchmark/results/scatter-look
+python benchmark/groups.py --salt 51 --replicates 1000 --out benchmark/results/groups-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
@@ -72,6 +73,14 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   settings, and next to never where it shrinks; with a variance that follows the setting's
   mean (`fit_runs(..., varying=True)`) 0.6% to 1.8%, intervals at 93% to 96%, and nothing lost
   where the runs do scatter alike (a registered run).
+- One law fitted across three groups, with each setting's own error from a few runs taken as
+  exact (`compare_sharing`): groups that share an exponent are said to differ, at the 1% level,
+  32% to 36% of the time with 3 runs per setting and 11% to 13% with 5. With the errors made
+  from the runs (`kepler.groups`, a variance that varies by group and with the mean) 0.6% to
+  1.35%, the shared constant's interval at 94.5% to 96%, and a held-out test over every group
+  at 0.7% to 1.5% (a registered run). `sharing_verdict` then claims a difference that is not
+  there at most 1.5% of the time, and says "undecided" where the data cannot tell which
+  constant differs.
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the
