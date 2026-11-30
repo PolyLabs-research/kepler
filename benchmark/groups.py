@@ -296,7 +296,40 @@ def judge(result: dict, marks: dict) -> dict:
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
 
-JUDGES = {"groups": judge}
+def judge_anchored(result: dict, marks: dict) -> dict:
+    """The registered run of the anchored comparison against marks.toml [groups_anchored]."""
+    cells = result["cells"]
+    shared = [c for c in cells if c["situation"] != "exponent differs"]
+    each = [c for c in shared if c["situation"] in ("shared exponent", "groups scatter differently")]
+    told = lambda c, method, key: c[method]["verdict"][key]  # noqa: E731
+    mean = lambda values: float(np.mean(values))  # noqa: E731
+    ten = next(c for c in cells if c["situation"] == "exponent differs" and c["runs"] == 10)
+    checks = {
+        "false_verdict_cell_max": (max(told(c, "anchored", "false") for c in shared), "<=",
+                                   marks["false_verdict_cell_max"]),
+        "undecided_cell_max": (max(told(c, "anchored", "undecided") for c in cells), "<=",
+                               marks["undecided_cell_max"]),
+        "right_mean": (mean([told(c, "anchored", "right") for c in shared]), ">=", marks["right_mean_min"]),
+        "right_with_5_or_more_runs_min": (
+            min(told(c, "anchored", "right") for c in each if c["runs"] >= 5), ">=",
+            marks["right_with_5_or_more_runs_min"]),
+        "gain_over_unanchored": (mean([told(c, "anchored", "right") - told(c, "varying", "right") for c in each]),
+                                 ">=", marks["gain_over_unanchored_min"]),
+        "tie_reject_1_cell_max": (max(c["anchored"]["tie_reject_1"] for c in shared), "<=",
+                                  marks["tie_reject_1_cell_max"]),
+        "all_ties_reject_1_max": (max(c["anchored"]["all_reject_1"] for c in cells
+                                      if c["situation"] == "all shared"), "<=", marks["all_ties_reject_1_max"]),
+        "right_where_exponents_differ_at_10_runs": (told(ten, "anchored", "right"), ">=",
+                                                    marks["right_where_exponents_differ_at_10_runs_min"]),
+    }
+    out = {}
+    for name, (value, op, mark) in checks.items():
+        ok = value <= mark if op == "<=" else value >= mark
+        out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(ok)}
+    return {"passed": all(c["passed"] for c in out.values()), "checks": out}
+
+
+JUDGES = {"groups": judge, "groups_anchored": judge_anchored}
 
 
 def main(argv=None) -> None:
