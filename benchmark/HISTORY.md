@@ -675,3 +675,13 @@ fitted to them; the constants are the count-weighted fit's and the tests come fr
 the procedure. And the error's bias at few runs is divided out (1 + 2.4 / n). On scratch
 streams after both (995, 996; 300 a cell): 0% to 1.0% at the 1% level, intervals 94% to 97%.
 
+**Second look** (salt 63, 1000 questions per cell, Kepler 4a18552, `results/medians-look2.md`),
+of the pooled errors. A true law fails its held-out test at the 1% level 0.1% to 0.9% of the
+time (0.44% on average) and at the 5% level 1.9% to 4.6%; the constants' intervals hold the
+truth together 94.1% to 96.7% of the time. So the medians' tests are now honest and a little
+cold. What the median buys and costs against the mean (which, with a variance that follows the
+mean, was honest in every cell, the far runs included): with one run in twenty going far it
+rejects the wrong law more often at 20 runs and up (90% against 82% at 100); with normal
+scatter less often (32% against 67% at 100), as a median's lesser efficiency predicts. The
+marks for a registered run were written after this look (`marks.toml` [medians]).
+

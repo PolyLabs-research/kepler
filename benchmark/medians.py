@@ -4,8 +4,9 @@ Medians: are a law's tests honest when each setting is summarised by the median 
     python benchmark/medians.py --salt 61 --replicates 1000 --out benchmark/results/medians-look
 
 summarise(..., summary="median") makes each setting's value its runs' median, with its own
-error from its runs (Maritz-Jarrett), taken as known by the fit and the tests. That is a
-large-sample statement; this measures how many runs it needs. Data are drawn from a known law;
+error from its runs (Maritz-Jarrett), pooled over the settings by a variance that follows the
+setting's value (kepler.runs, "Medians"). This measures whether the tests are honest from 10
+runs a setting up, and what the median costs or buys against the mean. Data are drawn from a known law;
 the true law's held-out test should reject it at the nominal rate and each constant's 95%
 interval hold the truth 95% of the time. A wrong law beside it shows what each way can see.
 Two ways are scored:
@@ -138,18 +139,18 @@ def _f(value, digits: int = 3) -> str:
 
 
 def judge(result: dict, marks: dict) -> dict:
-    cells = [c for c in result["cells"] if c["runs"] >= marks["min_runs"]]
-    r1 = [c["median"]["reject_1"] for c in cells if c["median"]["reject_1"] is not None]
-    r5 = [c["median"]["reject_5"] for c in cells if c["median"]["reject_5"] is not None]
-    cover = [c["median"]["coverage"] for c in cells if c["median"]["coverage"] is not None]
-    far = [c["mean"]["reject_1"] for c in result["cells"] if c["situation"] == "far runs"]
+    """The registered run against benchmark/marks.toml [medians]."""
+    cells = result["cells"]
+    med = lambda key: [c["median"][key] for c in cells if c["median"][key] is not None]  # noqa: E731
+    far100 = next(c for c in cells if c["situation"] == "far runs" and c["runs"] == 100)
     checks = {
-        "median_reject_1_cell_max": (max(r1), "<=", marks["median_reject_1_cell_max"]),
-        "median_reject_1_mean": (float(np.mean(r1)), "in", [marks["median_reject_1_mean_low"],
-                                                            marks["median_reject_1_mean_high"]]),
-        "median_reject_5_cell_max": (max(r5), "<=", marks["median_reject_5_cell_max"]),
-        "median_coverage_min": (min(cover), ">=", marks["median_coverage_min"]),
-        "mean_far_runs_reject_1_min": (float(np.mean(far)), ">=", marks["mean_far_runs_reject_1_min"]),
+        "median_reject_1_cell_max": (max(med("reject_1")), "<=", marks["median_reject_1_cell_max"]),
+        "median_reject_1_mean": (float(np.mean(med("reject_1"))), "in", [marks["median_reject_1_mean_low"],
+                                                                         marks["median_reject_1_mean_high"]]),
+        "median_reject_5_cell_max": (max(med("reject_5")), "<=", marks["median_reject_5_cell_max"]),
+        "median_coverage_min": (min(med("coverage")), ">=", marks["median_coverage_min"]),
+        "median_far_runs_power_at_100": (far100["median"]["rival_reject_1"], ">=",
+                                         marks["median_far_runs_power_at_100_min"]),
     }
     out = {}
     for name, (value, op, mark) in checks.items():
