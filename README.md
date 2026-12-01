@@ -82,6 +82,13 @@ than it should. The benchmark (`benchmark/`) measured it: with 3 runs per settin
 time at the 1% level; with `kepler.runs`, 0.9% to 1.1% at every count from 1 to 20 runs
 (a registered run, 2000 questions per cell).
 
+For skewed runs, runs with a far tail, or times counted in whole steps, each setting can be
+summarised by its runs' median instead (`summarise(x, y, space, summary="median")`). A median
+is the same on either scale and is not pulled by a run that goes far. Its error comes from its
+own runs (Maritz and Jarrett) and is pooled over the settings as the scatter of means is, since
+taken alone it is noisy; the tests were honest from 10 runs a setting up in a registered run,
+a little cold, and see less than means where the scatter is normal.
+
 Pooling takes the runs to scatter alike at every setting on the fit scale. Often they do not:
 constant absolute noise on a signal fitted in log space scatters more, on that scale, wherever
 the signal is small; shot noise goes as the square root of the signal; a constant percentage

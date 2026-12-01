@@ -22,6 +22,7 @@ python benchmark/xerrors.py --salt 21 --replicates 1000 --out benchmark/results/
 python benchmark/tallies.py --salt 31 --replicates 1000 --out benchmark/results/tallies-look
 python benchmark/scatter.py --salt 41 --replicates 1000 --out benchmark/results/scatter-look
 python benchmark/groups.py --salt 51 --replicates 1000 --out benchmark/results/groups-look
+python benchmark/medians.py --salt 61 --replicates 1000 --out benchmark/results/medians-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
@@ -87,6 +88,10 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   (`anchor="centre"`) the verdict names the true pattern 90% to 99% of the time there, is
   undecided at most 0.5% of the time, and claims a difference that is not there at most 1.7% of
   the time (a registered run).
+- Settings summarised by their runs' medians (`summarise(..., summary="median")`): with each
+  median's own error taken as known a true law failed its held-out test at the 1% level up to
+  2.2% of the time, worst with many runs, since that error is noisy (22% at 100 runs). Pooled
+  over the settings, 0% to 0.8% from 10 runs up, intervals 94% to 97% (a registered run).
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the

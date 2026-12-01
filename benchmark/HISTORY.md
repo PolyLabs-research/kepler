@@ -650,7 +650,7 @@ scatter differently 56%, 92% and 99% (3%, 2%, 6%). It is undecided in at most 0.
 questions of any cell. What it gets wrong it gets wrong by saying too little: with 3 runs the
 levels' difference is often not shown, and the groups are then "not distinguished".
 
-## Medians (summary="median"): looks, 2026-12-01
+## Medians (summary="median"): two looks and a registered run, 2026-12-01: PASSED
 
 `summarise(..., summary="median")` makes each setting's value its runs' median, with its own
 error from its runs by Maritz and Jarrett. `medians.py` scores it beside the means (with a
@@ -684,4 +684,21 @@ mean, was honest in every cell, the far runs included): with one run in twenty g
 rejects the wrong law more often at 20 runs and up (90% against 82% at 100); with normal
 scatter less often (32% against 67% at 100), as a median's lesser efficiency predicts. The
 marks for a registered run were written after this look (`marks.toml` [medians]).
+
+**Registered run: PASSED** (salt 64, 1000 questions per cell, Kepler 75fe1be with a clean tree,
+`results/medians-registered.md`), against `marks.toml` [medians]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| median_reject_1_cell_max | 0.0080 | <= 0.015 | pass |
+| median_reject_1_mean | 0.0049 | 0.002 to 0.012 | pass |
+| median_reject_5_cell_max | 0.0470 | <= 0.065 | pass |
+| median_coverage_min | 0.9440 | >= 0.93 | pass |
+| median_far_runs_power_at_100 | 0.8890 | >= 0.8 | pass |
+
+On medians a true law fails its held-out test at the 1% level 0% to 0.8% of the time, at the 5%
+level 2.2% to 4.7%, from 10 runs a setting up, and the constants' intervals hold the truth
+together 94.4% to 96.5% of the time. Against the means: with one run in twenty going far the
+median rejects the wrong law more often (89% against 82% at 100 runs); with normal scatter less
+often (29% against 68%). The run was made from a second checkout of the marks' commit.
 
