@@ -650,3 +650,28 @@ scatter differently 56%, 92% and 99% (3%, 2%, 6%). It is undecided in at most 0.
 questions of any cell. What it gets wrong it gets wrong by saying too little: with 3 runs the
 levels' difference is often not shown, and the groups are then "not distinguished".
 
+## Medians (summary="median"): looks, 2026-12-01
+
+`summarise(..., summary="median")` makes each setting's value its runs' median, with its own
+error from its runs by Maritz and Jarrett. `medians.py` scores it beside the means (with a
+variance that follows the mean) in four situations: normal scatter on the log scale; skewed
+scatter (a Gumbel, the shape of a settling time) on the linear scale; one run in twenty going
+three times too large; and the skewed law in whole numbers, at 10, 20, 40 and 100 runs per
+setting.
+
+**First look** (salt 61, 1000 questions per cell, Kepler 886c9dd, `results/medians-look.md`),
+with each median's error taken as known. The medians ran hot, and hotter with more runs: a true
+law failed its held-out test at the 1% level 0.3% to 1.0% of the time with 10 runs, 1.2% to
+1.9% with 20 and 40, and 1.4% to 2.2% with 100; the constants' intervals held the truth
+together 91.5% to 95% of the time. Looked at after it (4,000 samples a size): the Maritz-Jarrett
+error is noisy, its relative spread 33% at 10 runs, 22% at 100 and still 16% at 400, and runs
+high with few runs (by 26% at 10, 15% at 20, 5% at 100). With few runs the high bias hid the
+noise; with many it did not.
+
+Two changes. The errors are pooled over the settings as a mean's scatter is: n times a median's
+variance is a variance estimate of one run's worth, worth 1 / (2 r^2) degrees of freedom for
+its relative spread r (11 at 100 runs), and the variance that follows the setting's mean is
+fitted to them; the constants are the count-weighted fit's and the tests come from simulating
+the procedure. And the error's bias at few runs is divided out (1 + 2.4 / n). On scratch
+streams after both (995, 996; 300 a cell): 0% to 1.0% at the 1% level, intervals 94% to 97%.
+

@@ -104,11 +104,15 @@ Medians. summary="median" makes each setting's value the median of its runs on t
 scale, which is the same whether y or log y is fitted (the median of log y is the log of the
 median) and is not pulled by a few runs that go far. Each median's own error comes from its
 runs (Maritz and Jarrett's standard error: the order statistics weighted by the beta
-distribution of the median's rank), and the fit, the held-out test and lack of fit take those
-errors as known: weights 1 / v_i, and the chi-square. That is a large-sample statement: a
-setting needs MEDIAN_MIN_RUNS runs at least, and benchmark/medians.py measures how many make
-the tests honest. With every setting's runs alike there is no error to weigh by. No
-varying scatter, robust summaries or groups with medians.
+distribution of the median's rank). Taken as known, those errors made a true law fail its
+held-out test too often (benchmark/HISTORY.md): a Maritz-Jarrett error is noisy, about 21% at
+100 runs and still 16% at 400 (median_error_dof). So they are pooled over the settings as a
+mean's scatter is: n times each median's variance is a variance estimate of one run's worth,
+worth median_error_dof(n) degrees of freedom, and the variance that follows the setting's
+mean ("Scatter that follows the mean", below) is fitted to them; the constants are the
+count-weighted fit's, and the held-out test and lack of fit come from simulating the
+procedure. A setting needs MEDIAN_MIN_RUNS runs at least. With every setting's runs alike
+there is no error to weigh by. No robust summaries or groups with medians.
 
 What this does not handle. Scatter that changes with x in some way other than as a power of the
 setting's mean (`varying` follows the mean, not x); robust summaries together with `varying`;
@@ -153,13 +157,26 @@ def maritz_jarrett(values: Sequence[float]) -> float:
     return math.sqrt(max(c2 - c1 * c1, 0.0))
 
 
+def median_error_dof(n) -> np.ndarray:
+    """What a Maritz-Jarrett variance of a median of n runs is worth, as degrees of freedom of a
+    variance estimate: 1 / (2 r^2) for its relative standard deviation r, which falls slowly with
+    n, as r = 0.33 (n / 10)^-0.196 (measured on normal and Gumbel samples of 10 to 400 runs; at
+    100 runs it is 0.21, worth 11 degrees of freedom where a mean's variance would be worth 99)."""
+    n = np.asarray(n, dtype=np.float64)
+    r = 0.33 * (n / 10.0) ** -0.196
+    return 1.0 / (2.0 * r * r)
+
+
 def _medians(ys: np.ndarray, index: np.ndarray, k: int) -> Tuple[np.ndarray, np.ndarray]:
-    """Each setting's median and its Maritz-Jarrett variance (NaN below MEDIAN_MIN_RUNS)."""
+    """Each setting's median and its Maritz-Jarrett variance (NaN below MEDIAN_MIN_RUNS). The
+    Maritz-Jarrett error runs high with few runs, by about 1 + 2.4 / n (measured on normal and
+    Gumbel samples: 24% at 10 runs, 13% at 20, 5% at 100), and is divided by that."""
     medians, own = np.zeros(k), np.zeros(k)
     for j in range(k):
         values = ys[index == j]
         medians[j] = float(np.median(values))
-        own[j] = maritz_jarrett(values) ** 2 if len(values) >= MEDIAN_MIN_RUNS else math.nan
+        n = len(values)
+        own[j] = (maritz_jarrett(values) / (1.0 + 2.4 / n)) ** 2 if n >= MEDIAN_MIN_RUNS else math.nan
     return medians, own
 
 
@@ -472,11 +489,16 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, varying: bool = False,
     each setting's own variance, and the Fit carries `dispersion_design`, which heldout_test()
     and lack_of_fit() need."""
     variance = runs.variance
-    if varying and runs.method != "mean":
-        raise ValueError("varying scatter is for plain means: summarise with summary=\"mean\" "
-                         "and without robust=True")
+    if varying and runs.method == "huber":
+        raise ValueError("varying scatter is for plain means or medians: summarise without robust=True")
     if runs.method == "median":
-        return _fit_medians(skeleton, runs, p0, max_nfev)
+        _usable_medians(runs)
+        scale = float(np.median(runs.own_variance * runs.counts))
+        sd = np.sqrt(scale / runs.counts)  # count weights: the fit does not depend on the errors
+        result = fit(skeleton, runs.x, runs.y, sigma=sd * runs.y if runs.space == "log" else sd,
+                     space=runs.space, absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
+        result = dataclasses.replace(result, noise_variance=None, error_dof=math.inf, noise_unit="median")
+        return _with_varying_scatter(result, runs) if result.success else result
     if variance is not None and variance > 0:
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
@@ -506,23 +528,6 @@ def _usable_medians(runs: Runs) -> None:
         raise ValueError(f"a median's error needs at least {MEDIAN_MIN_RUNS} runs at every setting")
     if np.any(own <= 0):
         raise ValueError("a setting's runs are all alike, so its median has no error to weigh it by")
-
-
-def _fit_medians(skeleton: Skeleton, runs: Runs, p0, max_nfev) -> Fit:
-    """A law fitted to the settings' medians, each weighted by its own variance (module
-    docstring, "Medians"); the errors are taken as known."""
-    _usable_medians(runs)
-    sd = np.sqrt(np.asarray(runs.own_variance, dtype=np.float64))
-    sigma = sd * runs.y if runs.space == "log" else sd
-    result = fit(skeleton, runs.x, runs.y, sigma=sigma, space=runs.space, absolute_sigma=True,
-                 inflate=False, p0=p0, max_nfev=max_nfev)
-    return dataclasses.replace(result, noise_variance=None, error_dof=math.inf, noise_unit="median")
-
-
-def _median_lack_of_fit(fit_result: Fit, runs: Runs, law: np.ndarray, df1: int) -> Optional["LackOfFit"]:
-    _usable_medians(runs)
-    statistic = float(np.sum((runs.centre - law) ** 2 / runs.own_variance)) / df1
-    return LackOfFit(statistic=statistic, df1=df1, df2=math.inf, p=float(stats.chi2.sf(statistic * df1, df1)))
 
 
 # =============================================================================
@@ -592,8 +597,7 @@ def _with_varying_scatter(result: Fit, runs: Runs) -> Fit:
     z = _covariate(runs.space, runs.centre)
     known = z is not None
     counts = runs.counts.astype(np.float64)
-    nu = counts - 1.0
-    s2 = np.where(nu > 0, runs.within / np.maximum(nu, 1.0), 0.0)
+    nu, s2 = _variance_estimates(runs)
     zs = z if known else np.zeros(runs.settings)
     a, b, zbar = _variance_fit(s2, zs, nu)
     a, b = float(a), float(b)
@@ -611,12 +615,24 @@ def _with_varying_scatter(result: Fit, runs: Runs) -> Fit:
     estimated = bool(b != 0.0)
     dofs = [_function_dof(zs, nu, zbar, influence[:, j] ** 2 * per, estimated)
             for j in range(influence.shape[1])]
-    design = {"kind": "values", "space": runs.space, "follows_mean": known,
+    design = {"kind": "values", "space": runs.space, "follows_mean": known, "summary": runs.method,
               "z": zs.tolist(), "s2": s2.tolist(), "nu": nu.tolist(), "counts": counts.tolist(),
               "a": a, "b": b, "zbar": zbar, "influence": influence.tolist()}
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, error_dof=float(min(dofs)) if dofs else result.error_dof,
                                dispersion_design=design)
+
+
+def _variance_estimates(runs: Runs) -> Tuple[np.ndarray, np.ndarray]:
+    """(degrees of freedom, estimate) of each setting's variance of one run's worth: for means
+    the runs' scatter on n - 1; for medians n times the median's Maritz-Jarrett variance, worth
+    median_error_dof(n)."""
+    counts = runs.counts.astype(np.float64)
+    if runs.method == "median":
+        own = np.asarray(runs.own_variance, dtype=np.float64)
+        return median_error_dof(counts), own * counts
+    nu = counts - 1.0
+    return nu, np.where(nu > 0, runs.within / np.maximum(nu, 1.0), 0.0)
 
 
 def _design_function(design: dict, new: Optional[Runs] = None):
@@ -632,8 +648,7 @@ def _design_function(design: dict, new: Optional[Runs] = None):
     if z_new is None:
         z, z_new = np.zeros(len(z)), np.zeros(new.settings)
     n_new = new.counts.astype(np.float64)
-    nu_new = n_new - 1.0
-    s2_new = np.where(nu_new > 0, new.within / np.maximum(nu_new, 1.0), 0.0)
+    nu_new, s2_new = _variance_estimates(new)
     return (np.concatenate([z, z_new]), np.concatenate([nu, nu_new]), np.concatenate([counts, n_new]),
             np.concatenate([s2, s2_new]))
 
@@ -656,8 +671,11 @@ def varying_heldout_statistic(predicted: Sequence[float], parts, new: Runs, desi
     m = new.settings
     if design.get("space", new.space) != new.space:
         raise ValueError(f"the law was fitted in {design.get('space')} space and the runs are in {new.space}")
-    if new.method != "mean":
-        raise ValueError("the law was fitted to plain means: summarise the new runs the same way")
+    wanted = "median" if design.get("summary") == "median" else "mean"
+    if new.method != wanted:
+        raise ValueError(f"the law was fitted to {wanted}s: summarise the new runs the same way")
+    if wanted == "median":
+        _usable_medians(new)
     H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T          # m x K
     k = H.shape[1]
     z, nu, counts, s2 = _design_function(design, new)
@@ -844,11 +862,6 @@ def heldout_test(fit_result: Fit, new, **options) -> HeldoutTest:
         raise ValueError("the law was fitted to plain means: summarise the new runs the same way")
     if (fit_result.noise_unit == "median") != (new.method == "median"):
         raise ValueError("the law and the new runs must both be summarised by medians, or neither")
-    if new.method == "median":
-        _usable_medians(new)
-        centre, cov = predict_covariance(fit_result, new.x)
-        return heldout_statistic(centre, cov, new.centre, np.ones(new.settings), None, math.inf,
-                                 x=new.x, variances=new.own_variance)
     design = getattr(fit_result, "dispersion_design", None) or {}
     if design.get("kind") == "values":
         from kepler.tallies import covariance_parts
@@ -882,9 +895,6 @@ def lack_of_fit(fit_result: Fit, runs) -> Optional[LackOfFit]:
         return tally_lack_of_fit(fit_result, runs)
     variance = runs.variance
     df1 = runs.settings - fit_result.n_constants
-    if runs.method == "median" and df1 > 0 and fit_result.success:
-        law, _ = predict_covariance(fit_result, runs.x)
-        return _median_lack_of_fit(fit_result, runs, law, df1) if np.all(np.isfinite(law)) else None
     if variance is None or variance <= 0 or df1 <= 0 or not fit_result.success:
         return None
     if fit_result.space != runs.space:

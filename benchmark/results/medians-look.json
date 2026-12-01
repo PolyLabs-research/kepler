@@ -1,0 +1,348 @@
+{
+ "salt": 61,
+ "replicates": 1000,
+ "cells": [
+  {
+   "situation": "normal",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.012,
+    "reject_5": 0.064,
+    "coverage": 0.951,
+    "rival_reject_1": 0.034,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.007,
+    "reject_5": 0.03,
+    "coverage": 0.947,
+    "rival_reject_1": 0.017,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.055,
+    "coverage": 0.947,
+    "rival_reject_1": 0.077,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.015,
+    "reject_5": 0.059,
+    "coverage": 0.928,
+    "rival_reject_1": 0.049,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.009,
+    "reject_5": 0.049,
+    "coverage": 0.933,
+    "rival_reject_1": 0.204,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.014,
+    "reject_5": 0.047,
+    "coverage": 0.915,
+    "rival_reject_1": 0.108,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.014,
+    "reject_5": 0.053,
+    "coverage": 0.946,
+    "rival_reject_1": 0.699,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.02,
+    "reject_5": 0.069,
+    "coverage": 0.926,
+    "rival_reject_1": 0.447,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.039,
+    "coverage": 0.942,
+    "rival_reject_1": 0.611,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.007,
+    "reject_5": 0.029,
+    "coverage": 0.95,
+    "rival_reject_1": 0.415,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.006,
+    "reject_5": 0.048,
+    "coverage": 0.941,
+    "rival_reject_1": 0.971,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.017,
+    "reject_5": 0.043,
+    "coverage": 0.931,
+    "rival_reject_1": 0.899,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.005,
+    "reject_5": 0.046,
+    "coverage": 0.949,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.015,
+    "reject_5": 0.05,
+    "coverage": 0.918,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.012,
+    "reject_5": 0.053,
+    "coverage": 0.933,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.02,
+    "reject_5": 0.078,
+    "coverage": 0.922,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.0,
+    "reject_5": 0.029,
+    "coverage": null,
+    "rival_reject_1": 0.015,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.003,
+    "reject_5": 0.024,
+    "coverage": 0.94,
+    "rival_reject_1": 0.033,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.003,
+    "reject_5": 0.028,
+    "coverage": null,
+    "rival_reject_1": 0.077,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.012,
+    "reject_5": 0.043,
+    "coverage": 0.941,
+    "rival_reject_1": 0.187,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.033,
+    "coverage": null,
+    "rival_reject_1": 0.266,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.017,
+    "reject_5": 0.058,
+    "coverage": 0.925,
+    "rival_reject_1": 0.433,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.007,
+    "reject_5": 0.029,
+    "coverage": null,
+    "rival_reject_1": 0.82,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.022,
+    "reject_5": 0.067,
+    "coverage": 0.928,
+    "rival_reject_1": 0.954,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.01,
+    "reject_5": 0.053,
+    "coverage": null,
+    "rival_reject_1": 0.624,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.01,
+    "reject_5": 0.034,
+    "coverage": null,
+    "rival_reject_1": 0.425,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.01,
+    "reject_5": 0.062,
+    "coverage": null,
+    "rival_reject_1": 0.967,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.013,
+    "reject_5": 0.057,
+    "coverage": null,
+    "rival_reject_1": 0.879,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.043,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.019,
+    "reject_5": 0.06,
+    "coverage": null,
+    "rival_reject_1": 0.999,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.045,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.014,
+    "reject_5": 0.054,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  }
+ ],
+ "code": {
+  "commit": "886c9dd10a2ceb21b05d203862801240ec840174",
+  "dirty": false
+ },
+ "python": "3.12.3",
+ "seconds": 451.8288974761963
+}

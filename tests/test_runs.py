@@ -404,7 +404,8 @@ def test_a_true_law_passes_on_medians_about_as_often_as_it_should():
         new = summarise(new_at, law(new_at) + 6 * rng.gumbel(size=len(new_at)), summary="median")
         rejected += heldout_test(f, new).p < 0.05
     assert 0.01 <= rejected / trials <= 0.10
-    assert f.noise_unit == "median" and math.isinf(f.error_dof)
+    assert f.noise_unit == "median" and f.dispersion_design["summary"] == "median"
+    assert 5 < f.error_dof < 200  # the pooled medians' errors, worth some tens of degrees of freedom
     assert 0 < lack_of_fit(f, summarise(fit_at, law(fit_at) + 6 * rng.gumbel(size=len(fit_at)),
                                         summary="median")).p <= 1
     y = law(fit_at) + rng.normal(size=len(fit_at))
@@ -414,3 +415,6 @@ def test_a_true_law_passes_on_medians_about_as_often_as_it_should():
     assert np.max(np.abs(far.centre - calm.centre)) < 0.2
     with pytest.raises(ValueError, match="both be summarised by medians"):
         heldout_test(f, summarise(new_at, law(new_at)))
+    from kepler.runs import median_error_dof
+
+    assert median_error_dof(100) == pytest.approx(11, abs=1) and median_error_dof(10) < median_error_dof(400)
