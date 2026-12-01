@@ -276,3 +276,30 @@ all_ties_reject_1_max = 0.025
 # nothing as shared) at least 70% of the time (the look: 86%; unanchored 29%).
 right_where_exponents_differ_at_10_runs_min = 0.70
 
+
+
+[medians]
+# benchmark/medians.py, registered run: salt 64 (no run has used it), 1000 questions per cell,
+# the 16 cells of the looks. Written 2026-12-01 after the second look (salt 63,
+# results/medians-look2.md, of the method registered here: the medians' errors pooled; the
+# first look, salt 61, was of errors taken as known, and failed: HISTORY.md), before the
+# registered run. "median" is summarise(..., summary="median") with fit_runs and heldout_test
+# as they are at the commit of these marks.
+#
+# The medians' tests: a true law fails its held-out test at the 1% level at most 1.5% of the
+# time in every cell (the look's worst: 0.9%; 1000 questions leave 0.3% of Monte Carlo error on
+# 1%), and between 0.2% and 1.2% on average over the 16 cells (the look: 0.44%: the pooled test
+# runs a little cold, which is not marked against beyond this); at the 5% level at most 6.5% in
+# every cell (the look's worst: 4.6%).
+median_reject_1_cell_max = 0.015
+median_reject_1_mean_low = 0.002
+median_reject_1_mean_high = 0.012
+median_reject_5_cell_max = 0.065
+# All the constants' 95% intervals hold the truth together at least 93% of the time in every cell
+# where the median's target is known (the look's worst: 94.1%).
+median_coverage_min = 0.93
+# What the median buys: with one run in twenty going far, at 100 runs a setting, it rejects the
+# wrong law at the 1% level at least 80% of the time (the look: 90%; the mean 82%). What it costs
+# (normal scatter, where the mean sees more: the look 32% against 67% at 100 runs) is reported,
+# not marked.
+median_far_runs_power_at_100_min = 0.80

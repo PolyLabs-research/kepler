@@ -60,6 +60,7 @@ from kepler.runs import (
     heldout_test,
     lack_of_fit,
     summarise,
+    maritz_jarrett,
 )
 from kepler.ranking import MIN_R2, OCCAM_WINDOW, RankEntry, Ranking, bic, occam_order, rank
 
@@ -136,6 +137,7 @@ __all__ = [
     "rank",
     "separation",
     "summarise",
+    "maritz_jarrett",
     "tally",
     "tally_heldout_statistic",
 ]
