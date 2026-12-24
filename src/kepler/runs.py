@@ -88,9 +88,18 @@ space with means on both sides of zero a power of the mean says nothing, and b s
 The law's constants are the count-weighted fit's, the same as without `varying`: weights taken
 from variances estimated on a few runs each would make the constants chase the settings whose
 runs happened to agree. Their covariance is the sandwich sum_i (v_i / n_i) a_i a_i^T, with a_i
-how far the constants move for an error in setting i's mean, and the law's BIC uses each
-setting's own variance. Intervals use Student's t on the degrees of freedom the function gives
-the constant that has fewest (Satterthwaite).
+how far the constants move for an error in setting i's mean. Intervals use Student's t on the
+degrees of freedom the function gives the constant that has fewest (Satterthwaite).
+
+The law's score is another matter. BIC compares laws each at its best, so the sum of squares
+behind it, sum_i n_i (mean_i - law_i)^2 / v_i, is taken at the constants that make it least:
+`Fit.rss` is that sum, and the constants are in the fit's `dispersion_design` ("best"). The
+reported constants are not those. They are honest, but where the variances differ a lot between
+settings they follow the noisy ones, and the law misses the quiet ones by more than their small
+errors allow. Until December 2026 it was scored there, and a law with one constant more, which
+can follow both, then ruled the true one out in up to a fifth of cases, or a third with several
+groups (benchmark/scoring.py). A law that owes its score to terms that cancel, or to a fit that
+did not converge, is flagged `ill_conditioned` like any other.
 
 Its held-out test fits the function again to the fit settings' runs and the new settings' runs
 together, so that the new settings' variances come from a function fitted over means like
@@ -98,7 +107,8 @@ theirs, not extended to them; the predictions stay as they were fixed. d^2 is as
 each setting's own variance, and its p comes from simulating the whole procedure in worlds
 where the law is true and the variance is the fitted function: each setting's mean and variance
 estimate drawn, the function fitted again, d^2 computed again. (For one variance everywhere
-that simulation gives the F distribution above.) Lack of fit is done the same way.
+that simulation gives the F distribution above.) Lack of fit is done the same way, at the
+reported constants.
 
 Medians. summary="median" makes each setting's value the median of its runs on the fit
 scale, which is the same whether y or log y is fitted (the median of log y is the log of the
@@ -130,7 +140,9 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import Fit, Skeleton, _on_link, fit, information, predict_covariance
+from kepler.fitting import (Fit, Skeleton, _covariance, _least_squares, _on_link, _with_values, fit, information,
+                            predict_covariance)
+from kepler.refine import ILL_CONDITIONED_RATIO, cancellation_ratio
 
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
@@ -485,9 +497,9 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, varying: bool = False,
     and both come from the scatter about the law.
 
     varying=True lets the scatter follow the setting's mean ("Scatter that follows the mean" in
-    the module docstring): the constants are the same, their errors and the law's BIC come from
-    each setting's own variance, and the Fit carries `dispersion_design`, which heldout_test()
-    and lack_of_fit() need."""
+    the module docstring): the constants are the same, their errors come from each setting's own
+    variance and so does the law's score (rss, BIC and AICc, at the constants that do best by it),
+    and the Fit carries `dispersion_design`, which heldout_test() and lack_of_fit() need."""
     variance = runs.variance
     if varying and runs.method == "huber":
         raise ValueError("varying scatter is for plain means or medians: summarise without robust=True")
@@ -498,14 +510,14 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, varying: bool = False,
         result = fit(skeleton, runs.x, runs.y, sigma=sd * runs.y if runs.space == "log" else sd,
                      space=runs.space, absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
         result = dataclasses.replace(result, noise_variance=None, error_dof=math.inf, noise_unit="median")
-        return _with_varying_scatter(result, runs) if result.success else result
+        return _with_varying_scatter(result, runs, max_nfev) if result.success else result
     if variance is not None and variance > 0:
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
         result = dataclasses.replace(result, noise_variance=variance, error_dof=runs.error_dof,
                                      noise_unit="run",
                                      robust_scale=runs.scale if runs.method == "huber" else None)
-        return _with_varying_scatter(result, runs) if varying and result.success else result
+        return _with_varying_scatter(result, runs, max_nfev) if varying and result.success else result
     # No run-to-run scatter to go on: either one run per setting, or repeated runs that all
     # agree (a deterministic experiment). Each setting's mean is one observation, and the
     # scatter about the law stands for its error. With repeats that agree, that scatter belongs
@@ -592,8 +604,9 @@ def _function_dof(z, nu, zbar, weights, estimated: bool) -> float:
     return 1.0 / (1.0 / total + lean * lean / szz)
 
 
-def _with_varying_scatter(result: Fit, runs: Runs) -> Fit:
-    """The pooled fit with errors from a variance that follows the setting's mean."""
+def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int) -> Fit:
+    """The pooled fit with errors from a variance that follows the setting's mean, scored at the
+    constants that do best by those variances."""
     z = _covariate(runs.space, runs.centre)
     known = z is not None
     counts = runs.counts.astype(np.float64)
@@ -605,22 +618,60 @@ def _with_varying_scatter(result: Fit, runs: Runs) -> Fit:
     # The constants are the count-weighted fit's, which does not depend on the variances. To
     # first order they move by sum_i influence_i e_i for errors e_i in the settings' means, so
     # their covariance is sum_i (v_i / n_i) influence_i influence_i^T whatever the variances.
-    _, link, g = _on_link(result, [runs.x])
+    _, _, g = _on_link(result, [runs.x])
     influence = (g @ np.linalg.pinv((g * counts[:, None]).T @ g)) * counts[:, None]
     per = v / counts
     covariance = (influence * per[:, None]).T @ influence
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
-    rss = float(np.sum((runs.centre - link) ** 2 / per))
-    bic, aicc = information(rss, result.n_obs, result.n_fitted)
     estimated = bool(b != 0.0)
+    best, rss, sound = _at_its_best(result, runs, per, max_nfev, again=estimated)
+    bic, aicc = information(rss, result.n_obs, result.n_fitted)
     dofs = [_function_dof(zs, nu, zbar, influence[:, j] ** 2 * per, estimated)
             for j in range(influence.shape[1])]
     design = {"kind": "values", "space": runs.space, "follows_mean": known, "summary": runs.method,
               "z": zs.tolist(), "s2": s2.tolist(), "nu": nu.tolist(), "counts": counts.tolist(),
               "a": a, "b": b, "zbar": zbar, "influence": influence.tolist()}
+    if estimated:
+        design["best"] = [float(v) for v in best]
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, error_dof=float(min(dofs)) if dofs else result.error_dof,
+                               ill_conditioned=bool(result.ill_conditioned or not sound),
+                               message=result.message + ("" if sound or result.ill_conditioned else NOT_SOUND),
                                dispersion_design=design)
+
+
+NOT_SOUND = "; its score is best where its terms cancel, or where the fit did not converge"
+
+
+def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int,
+                 again: bool) -> Tuple[Sequence[float], float, bool]:
+    """(constants, sum of squares, sound): where the law does best by the variances `per` of the
+    settings' means. It is fitted `again` by them, from the reported constants, which stand where
+    that finds nothing better: so a law never scores worse than at those."""
+    def squares(f):
+        return float(np.sum((runs.centre - _on_link(f, [runs.x])[1]) ** 2 / per))
+
+    tried = [(result.params, squares(result), not result.ill_conditioned)]
+    with np.errstate(all="ignore"):
+        weights = 1.0 / np.sqrt(per)
+    if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
+        params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
+                                        runs.y, weights, runs.space, result.params, max_nfev)
+        f = dataclasses.replace(result, params=tuple(params))
+        _, singular = _covariance(_on_link(f, [runs.x])[2] * weights[:, None], 1.0)
+        terms = cancellation_ratio(_with_values(f.param_expression, f.param_symbols, params), runs.x, runs.y)
+        tried.append((f.params, squares(f), not (ill or singular or terms > ILL_CONDITIONED_RATIO)))
+    return _least(tried)
+
+
+def _least(tried: Sequence[Tuple[Sequence[float], float, bool]]) -> Tuple[Sequence[float], float, bool]:
+    """Of (constants, sum of squares, sound) the least sum, and whether the law owes it to sound
+    constants: whether some are within a point of it."""
+    finite = [t for t in tried if math.isfinite(t[1])]
+    if not finite:
+        return tried[0]
+    constants, least, _ = min(finite, key=lambda t: t[1])
+    return constants, least, any(sound and total <= least + 1.0 for _, total, sound in finite)
 
 
 def _variance_estimates(runs: Runs) -> Tuple[np.ndarray, np.ndarray]:

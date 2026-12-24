@@ -144,6 +144,32 @@ def test_varying_scatter_keeps_the_tests_honest_where_one_variance_does_not():
     assert design["beta"][-1] == pytest.approx(-2.0, abs=1.0)  # absolute noise, in log space
 
 
+def test_a_true_law_of_every_group_is_not_ruled_out_by_one_that_contains_it():
+    """Three straight lines with the same error everywhere, in log space. Scored at the reported
+    constants, weighted by the numbers of runs, the line was 10 BIC points behind c + a x^b in a
+    third of such cases (benchmark/scoring.py). The reported constants and the tests of ties stay."""
+    rng = np.random.default_rng(9)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], [60, 60] + [5] * 8)
+    was = now = 0
+    for _ in range(25):
+        runs = {g: summarise(x, f * (3.0 * x + 2.0) + 0.8 * rng.standard_normal(len(x)), space="log")
+                for g, f in (("one", 1.0), ("two", 1.5), ("three", 2.0))}
+        line, richer = (fit_group_runs(law, runs, scatter="varying") for law in ("linear", "shifted_power"))
+        now += line.bic - richer.bic >= 10
+        reported = []
+        for f in (line, richer):
+            assert f.params == fit_group_runs(f.law, runs).params
+            d = f.dispersion_design
+            beta, z = np.array(d["beta"]), np.array(d["z"]) - d["zbar"]
+            v = np.exp(beta[:-1][np.array(d["group"])] + beta[-1] * z)
+            away = np.concatenate([r.centre - np.log(predict(f.fit_for(g), r.x)[0]) for g, r in runs.items()])
+            total = float(np.sum(np.array(d["counts"]) * away ** 2 / v))
+            assert f.rss <= total * (1 + 1e-9) and len(d["best"]) == len(f.params)
+            reported.append(total + len(f.params) * math.log(30))
+        was += reported[0] - reported[1] >= 10
+    assert now == 0 and was >= 4
+
+
 def test_the_heldout_test_from_recorded_numbers_is_the_same_test():
     rng = np.random.default_rng(5)
     runs, new = _power(rng, FIT_AT, 5), _power(rng, NEW_AT, 5)

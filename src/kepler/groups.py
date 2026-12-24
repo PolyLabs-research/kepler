@@ -29,7 +29,9 @@ Fitting. The constants are the count-weighted least-squares fit of every group a
 (kepler.fit_groups), shared constants common to the groups and the rest each group's own. They
 do not depend on the variances. Their covariance is the sandwich sum_i (v_i / n_i) a_i a_i^T,
 a_i how far the constants move for an error in setting i's mean, which for one pooled variance
-is the usual s^2 (J^T N J)^-1.
+is the usual s^2 (J^T N J)^-1. A fit's score (its rss, BIC and AICc) is taken at the constants that
+do best by the variances, as in `kepler.runs` ("Scatter that follows the mean" there says why);
+for one pooled variance those are the reported ones.
 
 Is a constant shared? The classical test of a tie, the extra sum of squares: D is how much the
 count-weighted sum of squares about the law rises when the constants are tied across the
@@ -95,7 +97,7 @@ from kepler.fitting import _on_link, _proportional, information
 from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups
 from kepler.laws import X, Law, get_law
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.runs import SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _seed, heldout_statistic
+from kepler.runs import NOT_SOUND, SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _least, _seed, heldout_statistic
 
 SCATTER = ("pooled", "varying")
 
@@ -365,7 +367,16 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     per = np.exp(X @ beta) / stack.counts
     covariance = (influence * per[:, None]).T @ influence
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
-    rss = float(np.sum((stack.centre - centre) ** 2 / per))
+    tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)), not result.ill_conditioned)]
+    with np.errstate(all="ignore"):
+        sigma = np.sqrt(per) * (stack.y if stack.space == "log" else 1.0)
+        usable = np.all(np.isfinite(1.0 / sigma)) and np.all(sigma > 0) and np.all(np.isfinite(sigma))
+    if scatter == "varying" and usable:
+        again = fit_groups(skeleton, stack.x, stack.y, stack.labels, shared, sigma=sigma, space=stack.space,
+                           absolute_sigma=True, p0=result.params, max_nfev=max_nfev)
+        if again.success:
+            tried.append((again.params, again.rss, not again.ill_conditioned))
+    best, rss, sound = _least(tried)
     bic, aicc = information(rss, result.n_obs, result.n_constants)
     dofs = [_sum_dof(X, stack.nu, influence[:, j] ** 2 * per) for j in range(influence.shape[1])]
     design = {
@@ -376,8 +387,12 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
         "influence": influence.tolist(), "sum_of_squares": float(np.sum(stack.counts * (stack.centre - centre) ** 2)),
         "anchor": anchored,
     }
+    if scatter == "varying":
+        design["best"] = [float(v) for v in best]
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, noise_variance=pooled,
+                               ill_conditioned=bool(result.ill_conditioned or not sound),
+                               message=result.message + ("" if sound or result.ill_conditioned else NOT_SOUND),
                                error_dof=float(min(dofs)) if dofs else total, dispersion_design=design)
 
 
