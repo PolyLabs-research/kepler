@@ -140,8 +140,8 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import (Fit, Skeleton, _covariance, _least_squares, _on_link, _with_values, fit, information,
-                            predict_covariance)
+from kepler.fitting import (Fit, Skeleton, _covariance, _influence, _least_squares, _on_link, _with_values, fit,
+                            information, predict_covariance)
 from kepler.refine import ILL_CONDITIONED_RATIO, cancellation_ratio
 
 SPACES = ("linear", "log")
@@ -619,7 +619,7 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int) -> Fit:
     # first order they move by sum_i influence_i e_i for errors e_i in the settings' means, so
     # their covariance is sum_i (v_i / n_i) influence_i influence_i^T whatever the variances.
     _, _, g = _on_link(result, [runs.x])
-    influence = (g @ np.linalg.pinv((g * counts[:, None]).T @ g)) * counts[:, None]
+    influence = _influence(g, counts)
     per = v / counts
     covariance = (influence * per[:, None]).T @ influence
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))

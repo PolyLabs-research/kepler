@@ -133,6 +133,17 @@ def test_a_dispersion_that_grows_with_the_count_is_found_from_the_runs():
     assert batches.dispersion_function()[1] == 0.0  # successes keep one dispersion
 
 
+def test_an_exponent_s_error_does_not_depend_on_the_unit_of_x():
+    """Counts that go as x^1.5 with x in other units: the amplitude goes from 3 to 1e-10."""
+    rng = np.random.default_rng(22)
+    x = np.repeat([1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 11.0], 8)
+    counts = rng.negative_binomial(3.0, 3.0 / (3.0 + 3.0 * x ** 1.5))
+    f, other = (fit_tally("power", tally(x * unit, counts, "counts")) for unit in (1.0, 1e7))
+    assert f.dispersion_design["psi"] > 0  # the errors come from the sandwich
+    assert other.value("b") == pytest.approx(f.value("b"), rel=1e-4)
+    assert other.error("b") == pytest.approx(f.error("b"), rel=0.01)
+
+
 def test_the_dispersion_fit_keeps_its_bounds():
     from kepler.tallies import _dispersion_fit
 

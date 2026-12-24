@@ -414,6 +414,25 @@ def test_the_score_needs_no_starting_guess_and_takes_equations():
     assert f.success and len(f.dispersion_design["best"]) == len(f.params) == 4
 
 
+@pytest.mark.parametrize("law,space", [("power", "log"), ("power", "linear"), ("linear", "linear"),
+                                       ("shifted_power", "log")])
+def test_the_errors_are_the_same_in_every_unit_of_y(law, space):
+    """An amplitude of 1e-9 or 1e9 beside an exponent: the exponent's error used to come out as
+    1e-20 or a tenth of itself, and a true law was then rejected."""
+    rng = np.random.default_rng(40)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
+    y = 2.5 * x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(x))
+    new_x = np.repeat([80.0, 120], 5)
+    new_y = 2.5 * new_x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(new_x))
+    one = fit_runs(law, summarise(x, y, space=space), varying=True)
+    p = heldout_test(one, summarise(new_x, new_y, space=space)).p
+    for unit in (1e-6, 1e6, 1e9):
+        other = fit_runs(law, summarise(x, y * unit, space=space), varying=True)
+        assert np.array(other.stderr) / np.abs(other.params) == pytest.approx(
+            np.array(one.stderr) / np.abs(one.params), rel=0.01)
+        assert heldout_test(other, summarise(new_x, new_y * unit, space=space)).p == pytest.approx(p, abs=0.02)
+
+
 def test_the_scatter_trend_sees_a_trend_more_often_than_bartlett():
     """Five runs at seven settings of a sinking signal: the directed test for a variance that
     follows the mean rejects "alike" more often than Bartlett's does (about 77% against 56% of

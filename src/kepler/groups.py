@@ -93,7 +93,7 @@ import numpy as np
 import sympy
 from scipy import stats
 
-from kepler.fitting import _on_link, _proportional, information
+from kepler.fitting import _influence, _on_link, _proportional, information
 from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups
 from kepler.laws import X, Law, get_law
 from kepler.ranking import OCCAM_WINDOW, occam_order
@@ -359,7 +359,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(jac))):
         return dataclasses.replace(result, success=False,
                                    message="the fitted law is not finite at every setting")
-    influence = (jac @ np.linalg.pinv((jac * stack.counts[:, None]).T @ jac)) * stack.counts[:, None]
+    influence = _influence(jac, stack.counts)
     z = _covariate(stack.space, stack.centre)
     X, zbar, names = _variance_design(scatter, stack.index, z, stack.nu, len(stack.groups))
     slope = names[-1] == "power"

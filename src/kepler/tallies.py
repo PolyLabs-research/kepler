@@ -82,7 +82,7 @@ from typing import Optional, Sequence
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import Fit, Skeleton, _on_link, fit, information, predict_covariance
+from kepler.fitting import Fit, Skeleton, _influence, _on_link, fit, information, predict_covariance
 
 KINDS = ("successes", "counts")
 
@@ -287,7 +287,7 @@ def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
         _, link, g = _on_link(result, [tallies.x])
         M = tallies.size * np.exp(link)
         D = np.maximum(phi + psi * tallies.mean_run, FLOOR)
-        influence = (g @ np.linalg.pinv((g * M[:, None]).T @ g)) * np.sqrt(M)[:, None]
+        influence = _influence(g, M) / np.sqrt(M)[:, None]
         covariance = (influence * D[:, None]).T @ influence
         with np.errstate(all="ignore"):
             neg2 = float(np.sum(2.0 * (M - tallies.total * np.log(M)) / D))

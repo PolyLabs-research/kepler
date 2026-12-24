@@ -170,6 +170,20 @@ def test_a_true_law_of_every_group_is_not_ruled_out_by_one_that_contains_it():
     assert now == 0 and was >= 4
 
 
+def test_the_errors_are_the_same_in_every_unit_of_y():
+    rng = np.random.default_rng(10)
+    runs, x = {}, np.repeat(FIT_AT, 5)
+    ys = {g: a * x ** 0.35 * np.exp(0.1 * rng.standard_normal(len(x))) for g, a in AMPS.items()}
+    for scatter in ("pooled", "varying"):
+        relative = []
+        for unit in (1.0, 1e-9, 1e9):
+            runs = {g: summarise(x, y * unit, space="log") for g, y in ys.items()}
+            f = fit_group_runs("power", runs, shared=("b",), scatter=scatter)
+            relative.append(np.array(f.stderr) / np.abs(f.params))
+        assert relative[1] == pytest.approx(relative[0], rel=0.01)
+        assert relative[2] == pytest.approx(relative[0], rel=0.01)
+
+
 def test_the_heldout_test_from_recorded_numbers_is_the_same_test():
     rng = np.random.default_rng(5)
     runs, new = _power(rng, FIT_AT, 5), _power(rng, NEW_AT, 5)

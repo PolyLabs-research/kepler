@@ -332,6 +332,18 @@ def _covariance(jac: np.ndarray, s2: float) -> Tuple[np.ndarray, bool]:
     return cov * s2, False
 
 
+def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """How far each constant of a weighted least-squares fit moves for an error in each row (a row
+    each, a column per constant): W G (G^T W G)^-1, G the law's gradient in its constants. G's
+    columns are brought to one size first. With constants of very different sizes, an amplitude of
+    1e-8 beside an exponent, the inverse otherwise drops the smaller direction, and the exponent's
+    error with it."""
+    size = np.sqrt(np.sum(weight[:, None] * g ** 2, axis=0))
+    size = np.where(np.isfinite(size) & (size > 0), size, 1.0)
+    u = g / size
+    return (u @ np.linalg.pinv((u * weight[:, None]).T @ u)) * weight[:, None] / size
+
+
 def information(neg2loglik: float, n: int, k: int) -> Tuple[float, float]:
     """(BIC, AICc) from -2 ln L, the sample size and the number of fitted constants."""
     bic = float(neg2loglik + k * math.log(max(n, 2)))
