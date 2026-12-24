@@ -147,6 +147,7 @@ from kepler.refine import ILL_CONDITIONED_RATIO, cancellation_ratio
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
 MEDIAN_MIN_RUNS = 10  # fewer runs say too little about their median's error
+SAME = 1e-12  # runs that differ by no more than this share of their value repeat exactly
 
 
 def maritz_jarrett(values: Sequence[float]) -> float:
@@ -472,11 +473,17 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, 
         ys = np.log(ys)
     settings, index, counts = np.unique(xs, return_inverse=True, return_counts=True)
     centre = np.bincount(index, weights=ys) / counts
-    within = np.bincount(index, weights=(ys - centre[index]) ** 2)
+    low, high = np.full(len(settings), np.inf), np.full(len(settings), -np.inf)
+    np.minimum.at(low, index, ys)
+    np.maximum.at(high, index, ys)
+    alike = high - low <= SAME * (1.0 if space == "log" else np.maximum(np.abs(low), np.abs(high)))
+    centre = np.where(alike, low, centre)  # the arithmetic alone leaves such runs a scatter of 1e-17
+    within = np.where(alike, 0.0, np.bincount(index, weights=(ys - centre[index]) ** 2))
     if scale is not None and not robust:
         raise ValueError("a scale is for robust summaries")
     if summary == "median":
         medians, own = _medians(ys, index, len(settings))
+        own = np.where(alike & np.isfinite(own), 0.0, own)
         return Runs(space=space, x=settings, counts=counts.astype(np.int64), centre=medians,
                     within=np.maximum(within, 0.0), method="median", own_variance=own)
     if robust:

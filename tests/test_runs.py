@@ -121,6 +121,26 @@ def test_repeats_that_all_agree_count_as_one_observation_per_setting():
     assert test.d2 == pytest.approx(one.d2)
 
 
+@pytest.mark.parametrize("space", ["linear", "log"])
+def test_runs_that_repeat_exactly_have_no_scatter(space):
+    """Three runs of 0.1 have a mean of 0.10000000000000002: taken for scatter, that made an exactly
+    right law fail its lack of fit and its held-out test at 1e-9."""
+    x, new_x = np.repeat([1.0, 2, 3, 5, 8, 13], 3), np.repeat([20.0, 30], 3)
+    runs = summarise(x, 0.1 * x ** 0.7, space=space)
+    assert runs.within.tolist() == [0.0] * 6 and runs.variance == 0.0
+    for varying in (False, True):
+        f = fit_runs("power", runs, varying=varying)
+        assert f.noise_unit == "setting" and lack_of_fit(f, runs) is None
+        assert heldout_test(f, summarise(new_x, 0.1 * new_x ** 0.7, space=space)).p > 0.01
+    # some settings alike and others not: the alike ones say so, and the rest is as it was
+    y = np.where(x < 4, 0.1 * x, 0.1 * x + np.tile([-0.01, 0.0, 0.01], 6))
+    some = summarise(x, y)
+    assert some.within[:3].tolist() == [0.0] * 3 and np.all(some.within[3:] > 1e-5)
+    assert some.centre.tolist() == pytest.approx((0.1 * np.array([1.0, 2, 3, 5, 8, 13])).tolist())
+    with pytest.raises(ValueError, match="all alike"):
+        fit_runs("power", summarise(np.repeat([1.0, 2, 3], 12), np.repeat([0.1, 0.2, 0.3], 12), summary="median"))
+
+
 def test_lack_of_fit_tells_a_wrong_shape_from_the_right_one():
     rng = np.random.default_rng(3)
     x = np.repeat([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 4)
