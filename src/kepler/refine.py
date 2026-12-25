@@ -194,10 +194,22 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
     """`param_expr` with each a*x**b in it written a*(x/x0)**b, and each a*exp(b*x) written
     a*exp(b*(x - x0)) (the same for exp(b*x**2), exp(-x/tau) and their like): the same law, whose `a`
     is that term's size in the middle of the data and not where x is 1, or 0, wherever that lies in
-    x's unit. Only a constant that stands nowhere else is rewritten, and none in `leave`.
+    x's unit. Only a constant that stands nowhere else is rewritten, and none in `leave`. The tau of an
+    exp(-x/tau) becomes a rate first: the law is nearer to straight in the rate, which can pass
+    through 0 (a straight line) where a tau has to go by way of infinity, and a step that takes
+    tau from 5 to -3 lands on another law.
 
     Returns (the expression; its middles: the symbol of each, and what it is the middle of, "power"
-    or "mean", and of which expression in the variables; (a, which middle, b) for each)."""
+    or "mean", and of which expression in the variables; (a, which middle, b) for each; the constants
+    that are rates)."""
+    rates = []
+    for symbol in symbols:
+        nodes = list(sympy.preorder_traversal(param_expr))
+        homes = [n for n in nodes if symbol in n.args]
+        inside = [n for n in nodes if isinstance(n, sympy.exp) and 1 / symbol in sympy.Mul.make_args(n.exp)]
+        if symbol not in leave and homes and len(inside) == len(homes) and all(n == 1 / symbol for n in homes):
+            param_expr = param_expr.xreplace({1 / symbol: symbol})
+            rates.append(symbol)
     middles: List[Tuple[sympy.Symbol, str, sympy.Expr]] = []
     moved = []
 
@@ -230,15 +242,15 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
                 lambda n: n.is_Mul and symbol in n.args and factor in n.args,
                 lambda n: n.func(*[written if f == factor else f for f in n.args], evaluate=False))
             moved.append((symbol, i, rate))
-    return param_expr, tuple(middles), tuple(moved)
+    return param_expr, tuple(middles), tuple(moved), tuple(rates)
 
 
 class Inside:
-    """A law as the solver sees it, written about the middle of its data (about_the_middle): x in
-    nanometres and x in light years are then the same numbers, and so are the constants. A power's
-    amplitude where x is 1 and its exponent trade off the more sharply the further off that is,
-    along a valley so bent that a fit crawls; and so do an exponential's value in the year 0 and its
-    rate.
+    """A law as the solver sees it, written about the middle of its data and in rates
+    (about_the_middle): x in nanometres and x in light years are then the same numbers, and so are
+    the constants. A power's amplitude where x is 1 and its exponent trade off the more sharply the
+    further off that is, along a valley so bent that a fit crawls; and so do an exponential's value
+    in the year 0 and its rate.
 
     `value` and `slopes` take the inner constants, and `value_at` other settings; `along` is the
     law's slope in x. `inner` and `outer` turn one kind of constants into the other, and `turn` is
@@ -249,12 +261,13 @@ class Inside:
                  cols: Sequence[np.ndarray], whole: Optional[Sequence[np.ndarray]] = None,
                  leave: Sequence[sympy.Symbol] = (), shifts: Optional[Sequence[float]] = None):
         symbols, variables = tuple(symbols), tuple(variables)
-        self.expr, middles, moved = about_the_middle(param_expr, symbols, variables, tuple(leave))
+        self._law = param_expr, symbols, variables, cols, whole, leave
+        self.expr, middles, moved, rates = about_the_middle(param_expr, symbols, variables, tuple(leave))
         names = tuple(s for s, _, _ in middles)
-        if shifts is None:
-            shifts = [_shift(kind, compile_numpy(variables, of), whole if whole is not None else cols)
-                      for _, kind, of in middles]
-        self.shifts = tuple(shifts)  # the middles as they stand in an exponent: log x0, or x0
+        self._places = [_places(kind, compile_numpy(variables, of), whole if whole is not None else cols)
+                        for _, kind, of in middles]
+        # the middles as they stand in an exponent: log x0, or x0
+        self.shifts = tuple(shifts if shifts is not None else (_middle(v) for v in self._places))
         at = [math.exp(s) if kind == "power" else s for s, (_, kind, _) in zip(self.shifts, middles)]
         value, grad = gradient_fn(self.expr, symbols, (*variables, *names))
         self._given = lambda cols: [*cols, *(np.full(len(cols[0]), m) for m in at)]
@@ -263,8 +276,25 @@ class Inside:
         self.slopes = lambda p: grad(there, p)
         self.value_at = lambda cols, p: value(self._given(cols), p)
         self._args = symbols, variables, names
+        self._rates = [symbols.index(s) for s in rates]
+        self._moved = [(symbols.index(a), i) for a, i, _ in moved]
         self.moved = [(symbols.index(a), self.shifts[i], compile_numpy(symbols, e),
                        compile_numpy(symbols, _derivatives(e, symbols))) for a, i, e in moved]
+
+    def where_seen(self, slopes: np.ndarray) -> "Inside":
+        """The same law about the middles of where each amplitude is seen: a setting counts by the
+        square of the amplitude's slope there (`slopes`: rows x constants, at a start). What is left
+        of a decay long over says nothing of it, and with x counted from there a small step in the
+        rate throws the beginning far off; from here an amplitude and its rate have effects of their
+        own."""
+        if not self._moved:
+            return self
+        weight = np.zeros((len(slopes), len(self.shifts)))
+        for j, i in self._moved:
+            weight[:, i] += slopes[:, j] ** 2
+        shifts = [_middle(v, w) for v, w in zip(self._places, weight.T)]
+        expr, symbols, variables, cols, whole, leave = self._law
+        return Inside(expr, symbols, variables, cols, whole, leave, shifts)
 
     def along(self, cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
         """d law / d x at settings `cols` of a law of one variable: written out, and by a one-sided
@@ -285,39 +315,57 @@ class Inside:
             out = np.where(lost, ahead, out)
         return out
 
-    def _turned(self, params: Sequence[float], sign: float) -> np.ndarray:
+    def _over(self, params: Sequence[float]) -> np.ndarray:
+        """Each constant that is a rate inside turned over, 1/tau for tau, or back."""
         out = np.array([float(v) for v in params])
         with np.errstate(all="ignore"):
-            for j, shift, rate, _ in self.moved:  # (no rate holds a constant that is moved)
+            out[self._rates] = 1.0 / out[self._rates]
+        return out
+
+    def _carry(self, params: np.ndarray, sign: float) -> np.ndarray:
+        """Each amplitude carried to the middle (1) or back (-1)."""
+        out = params.copy()
+        with np.errstate(all="ignore"):
+            for j, shift, rate, _ in self.moved:  # (no exponent holds a constant that is carried)
                 out[j] = out[j] * np.exp(sign * shift * float(rate(*params)))
         return out
 
     def inner(self, params: Sequence[float]) -> np.ndarray:
-        return self._turned(params, 1.0)
+        return self._carry(self._over(params), 1.0)
 
     def outer(self, params: Sequence[float]) -> np.ndarray:
-        return self._turned(params, -1.0)
+        return self._over(self._carry(np.array([float(v) for v in params]), -1.0))
 
     def turn(self, params: Sequence[float]) -> np.ndarray:
         """d outer / d inner at the outer constants `params`."""
-        out = np.eye(len(params))
+        params, out = self._over(params), np.eye(len(params))
         with np.errstate(all="ignore"):
             for j, shift, rate, slopes in self.moved:
                 out[j, j] *= np.exp(-shift * float(rate(*params)))
             for j, shift, rate, slopes in self.moved:
                 for i, s in enumerate(slopes(*params)):
                     out[j, i] -= params[j] * shift * float(s)
+            for j in self._rates:
+                out[j] *= -1.0 / params[j] ** 2
         return out
 
 
-def _shift(kind: str, of, cols: Sequence[np.ndarray]) -> float:
-    """The middle of an expression in the variables over the data, as it stands in an exponent: the
-    mean of the log of what is above zero (0 for anything else), or its mean."""
+def _places(kind: str, of, cols: Sequence[np.ndarray]) -> np.ndarray:
+    """An expression in the variables at each row, as it stands in an exponent: itself, or its log (0
+    everywhere where some of it is not above zero)."""
     with np.errstate(all="ignore"):
         values = np.broadcast_to(np.asarray(of(*cols), dtype=np.float64), np.shape(cols[0]))
         if kind == "power":
-            values = np.log(values) if np.all(values > 0) else np.zeros(1)
-        out = float(np.mean(values)) if len(values) else 0.0
+            values = np.log(values) if np.all(values > 0) else np.zeros(len(values))
+    return values
+
+
+def _middle(values: np.ndarray, weight: Optional[np.ndarray] = None) -> float:
+    """The mean, weighed where the weights are something."""
+    if weight is not None and np.all(np.isfinite(weight)) and np.max(weight) > 0:
+        weight = weight / np.max(weight)
+        return float(np.sum(weight * values) / np.sum(weight))
+    out = float(np.mean(values)) if len(values) else 0.0
     return out if math.isfinite(out) else 0.0
 
 
@@ -550,6 +598,7 @@ def _fit_parametrized(
     try:
         # (`bound` is a limit on the constants as they stand)
         law = Inside(param_expr, symbols, (x_symbol,), [x], leave=() if bound is None else tuple(symbols))
+        law = law.where_seen(on_scale(law.value, law.slopes, target, weights, space)[1](law.inner(p0)))
     except Exception as exc:  # pragma: no cover - defensive
         return RefineResult(expression=expr, message=f"could not compile: {exc}", **base)
 

@@ -345,20 +345,27 @@ def _columns(x: XData, variables: Sequence[str], n: int) -> List[np.ndarray]:
 
 def _template(skeleton: Skeleton, law: Optional[Law], variables: Tuple[str, ...], cols: List[np.ndarray],
               y_guess: np.ndarray, p0: Optional[Sequence[float]]):
-    """(name, formula, parametrised expression, its constants, starting values, domain problem)."""
+    """(name, formula, parametrised expression, its constants, the starts to choose from, domain
+    problem)."""
     if law is not None:
         param_expr, symbols = law.parametrized(X)
         xdata = cols[0] if variables == ("x",) else dict(zip(variables, cols))
-        start = law.initial(xdata, y_guess) if p0 is None else [float(v) for v in p0]
+        starts = law.starts(xdata, y_guess) if p0 is None else [[float(v) for v in p0]]
         name, formula, problem = law.name, law.formula, law.domain_problem(xdata)
     else:
         expr = parse_skeleton(skeleton, variables=variables)
         param_expr, symbols, values = parametrize(expr)
-        start = values if p0 is None else [float(v) for v in p0]
+        starts = [values if p0 is None else [float(v) for v in p0]]
         name, formula, problem = str(skeleton), str(param_expr), None
-    if len(start) != len(symbols):
-        raise ValueError(f"p0 has {len(start)} values but {name} has {len(symbols)} constants")
-    return name, formula, param_expr, list(symbols), start, problem
+    if len(starts[0]) != len(symbols):
+        raise ValueError(f"p0 has {len(starts[0])} values but {name} has {len(symbols)} constants")
+    return name, formula, param_expr, list(symbols), starts, problem
+
+
+def _nearest(starts: Sequence[Sequence[float]], amiss: Callable[[Sequence[float]], float]) -> List[float]:
+    """The start with the least `amiss`, by the measure the fit goes by; the first where none is finite."""
+    found = [float(amiss(p)) for p in starts]
+    return list(starts[int(np.argmin([v if math.isfinite(v) else math.inf for v in found]))])
 
 
 def _with_values(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float]) -> sympy.Expr:
@@ -458,12 +465,12 @@ def fit(
                                  list(first.param_symbols), params, variables, cols, y_arr, 1.0 / eff,
                                  space, True, absolute_sigma, inflate, ill or first.ill_conditioned,
                                  message)
-    name, formula, param_expr, symbols, start, problem = _template(skeleton, law, variables, cols, y_arr, p0)
+    name, formula, param_expr, symbols, starts, problem = _template(skeleton, law, variables, cols, y_arr, p0)
     if problem:
-        return _failed(name, formula, n, space, weighted, absolute_sigma, problem, param_expr, symbols, start,
+        return _failed(name, formula, n, space, weighted, absolute_sigma, problem, param_expr, symbols, starts[0],
                        variables=variables)
 
-    params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space, start,
+    params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space, starts,
                                           max_nfev)
     expression = _with_values(param_expr, symbols, params)
     if variables == ("x",) and p0 is None:
@@ -533,13 +540,18 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
     return parts(inner)[1]
 
 
-def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
-    """Weighted least squares for any number of variables: (constants, not converged, message)."""
+def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev):
+    """Weighted least squares for any number of variables, from the best of `starts`: (constants, not
+    converged, message)."""
     law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     target = np.log(y) if space == "log" else y
     residuals, slopes = on_scale(law.value, law.slopes, target, weights, space)
+    size = data_size(target, weights)
+    start = _nearest(starts, lambda p: np.sum((residuals(law.inner(p)) / size) ** 2)) if len(starts) > 1 else starts[0]
+    law = law.where_seen(slopes(law.inner(start)))
+    residuals, slopes = on_scale(law.value, law.slopes, target, weights, space)
     try:
-        sol = minimise(residuals, law.inner(start), slopes, size=data_size(target, weights), max_nfev=max_nfev)
+        sol = minimise(residuals, law.inner(start), slopes, size=size, max_nfev=max_nfev)
     except Exception as exc:  # scipy raises on a start that is not finite
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
     return [float(v) for v in law.outer(sol.params)], not sol.converged, sol.message
@@ -635,12 +647,20 @@ def _null_nll(lik: Likelihood) -> float:
 
 def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate, max_nfev) -> Fit:
     n = len(lik)
-    name, formula, param_expr, symbols, start, problem = _template(skeleton, law, variables, cols,
-                                                                   lik.observed(), p0)
+    name, formula, param_expr, symbols, starts, problem = _template(skeleton, law, variables, cols,
+                                                                    lik.observed(), p0)
+    start = starts[0]
     if problem:
         return _failed(name, formula, n, "linear", True, True, problem, param_expr, symbols, start,
                        likelihood=lik.name, variables=variables, link=lik.link)
     law_inside = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+    with np.errstate(all="ignore"):
+        if len(starts) > 1:
+            start = _nearest(starts, lambda p: lik.nll(law_inside.value(law_inside.inner(p)), lik.extra_initial()))
+        at = law_inside.inner(start)
+        first = law_inside.value(at)
+        seen = np.sqrt(lik.weight(first, lik.extra_initial()))
+        law_inside = law_inside.where_seen(seen[:, None] * law_inside.slopes(at))
     model = Model(law_inside.value, law_inside.slopes)
     sol = maximise(model, lik, law_inside.inner(start), max_iter=max_nfev)
     if not math.isfinite(sol.nll):
@@ -842,7 +862,7 @@ def _carried(fit_result: Fit, q: float) -> Dict[str, Tuple[float, float]]:
     for j in sorted({j for j, _, _, _ in law.moved}):
         # a = a' exp(-shift . rate), rates about linear in the other constants: over the ellipsoid of
         # radius q its ends lie in the plane of a' and of that exponent.
-        lean = -sum(shift * np.array([float(s) for s in slopes(*params)]) for i, shift, _, slopes in law.moved if i == j)
+        lean = -sum(shift * np.array([float(s) for s in slopes(*inner)]) for i, shift, _, slopes in law.moved if i == j)
         own, other = root[j], lean @ root
         across = other - own * float(own @ other) / float(own @ own)
         length, along = float(np.linalg.norm(across)), float(np.linalg.norm(own))

@@ -713,7 +713,7 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screen
         weights = 1.0 / np.sqrt(per)
     if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
         params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
-                                        runs.y, weights, runs.space, result.params, max_nfev)
+                                        runs.y, weights, runs.space, [result.params], max_nfev)
 
         _, why, _ = _errors(result.param_expression, result.param_symbols, result.variables, [runs.x], params,
                             runs.centre, weights, runs.space, 1.0)

@@ -566,6 +566,22 @@ def test_starting_guesses_go_with_the_unit(law):
             assert there == pytest.approx(base, abs=1e-6 * np.max(np.abs(y)))
 
 
+@pytest.mark.parametrize("law", [name for name in LAWS if LAWS[name].others is not None])
+def test_further_starts_go_with_the_unit(law):
+    rng = np.random.default_rng(24)
+    chance = law in ("logistic_p", "window")
+    shapes = [value("window", [0.9, 8.0, 0.6, 30.0], SETTINGS), value("logistic_p", [-0.2, 15.0], SETTINGS)] if chance else [
+        value(law, TRUTHS[law], SETTINGS), 9.0 - 0.02 * SETTINGS ** 1.6, 5.0 + 0.3 * SETTINGS]
+    for y in shapes:
+        y = rng.binomial(200, y) / 200 if chance else y + 0.01 * rng.standard_normal(len(SETTINGS))
+        base = np.array([value(law, p, SETTINGS) for p in LAWS[law].starts(SETTINGS, y)])
+        assert len(base) > 1
+        for l, u in UNITS:
+            u = 1.0 if chance else u
+            there = np.array([value(law, p, SETTINGS * l) / u for p in LAWS[law].starts(SETTINGS * l, y * u)])
+            assert there == pytest.approx(base, abs=1e-6 * np.max(np.abs(y)))
+
+
 def test_intervals_in_every_unit():
     rng = np.random.default_rng(16)
     y = 5.0 * SETTINGS ** 0.6 * np.exp(0.05 * rng.standard_normal(len(SETTINGS)))

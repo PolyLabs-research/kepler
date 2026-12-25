@@ -283,17 +283,18 @@ class CensoredLogNormal(Likelihood):
 
     def weight(self, mu, extra=(0.0,)):
         _, dlm = _xlog(mu, self.eps)
-        return (dlm / math.exp(float(extra[0]))) ** 2
+        return (dlm / np.exp(extra[0])) ** 2
 
     def _z(self, mu, extra):
         lm, dlm = _xlog(mu, self.eps)
-        s = math.exp(float(extra[0]))
-        return (self.log_t - lm) / s, dlm, s
+        with np.errstate(all="ignore"):  # a step tried by the solver may take the spread anywhere
+            s = float(np.exp(extra[0]))
+            return (self.log_t - lm) / s, dlm, s
 
     def nll(self, mu, extra=(0.0,)):
-        z, _, s = self._z(mu, extra)
+        z, _, _ = self._z(mu, extra)
         u = ~self.cens
-        events = np.sum(math.log(s) + 0.5 * z[u] ** 2 + self.log_t[u] + _HALF_LOG_2PI)
+        events = np.sum(float(extra[0]) + 0.5 * z[u] ** 2 + self.log_t[u] + _HALF_LOG_2PI)
         bounds = -np.sum(log_ndtr(-z[self.cens]))
         return float(events + bounds)
 

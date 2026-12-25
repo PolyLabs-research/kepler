@@ -267,6 +267,109 @@ def _guess_sharpening(v, y):
     return [r + a / typical, w, s]
 
 
+# --- further starts, for laws with more than one valley ----------------------------------------------
+# c + a*exp(-x/tau) can settle towards c or leave it, and between the two lies a straight line, where
+# c and a are infinite: a fit does not get from one side to the other, and has to start on the right
+# one. For each shape of the second term c and a are straight least squares, so every shape on a
+# grid is tried.
+
+def _level_and_term(terms: np.ndarray, y: np.ndarray) -> List[Tuple[float, float, int]]:
+    """(c, a, which) for the least squares of y by c + a*term that leave the least over the rows of
+    `terms`: with every y counting the same and, where all are above zero, each by its own size."""
+    size = _scale(y)
+    v, out = y / size, []
+    for w in (np.ones(len(v)), v ** -2.0) if np.all(v > 0) else (np.ones(len(v)),):
+        w = w / np.sum(w)
+        level = terms @ w
+        apart = terms - level[:, None]
+        spread, along = apart ** 2 @ w, apart @ (w * v)
+        gained = along ** 2 / spread
+        # (a term that was over before the first setting says nothing of how large it was)
+        largest = np.max(np.abs(terms), axis=1)
+        usable = np.isfinite(gained) & (largest > 1e-6) & (spread > 1e-20 * largest ** 2)
+        if not np.any(usable):
+            continue
+        i = int(np.argmax(np.where(usable, gained, -1.0)))
+        if gained[i] > 1e-12 * float((v - v @ w) ** 2 @ w):
+            a = float(along[i] / spread[i])
+            out.append((size * (float(v @ w) - a * float(level[i])), size * a, i))
+    return out
+
+
+def _times(x: np.ndarray, end: bool = False) -> np.ndarray:
+    """Time constants to try: from a third of the first gap between settings (or of the last) to
+    twenty times their range."""
+    xs = np.unique(x)
+    gap = float(xs[-1] - xs[-2] if end else xs[1] - xs[0])
+    span = float(xs[-1] - xs[0])
+    return np.geomspace(min(gap / 3.0, span / 20.0), 20.0 * span, 30)
+
+
+def _relaxation_starts(x, y):
+    settling, leaving = _times(x), _times(x, end=True)
+    first, last = float(np.min(x)), float(np.max(x))
+    tau = np.concatenate([settling, -leaving])
+    origin = np.concatenate([np.full(len(settling), first), np.full(len(leaving), last)])
+    found = _level_and_term(np.exp(-(x - origin[:, None]) / tau[:, None]), y)
+    return [[c, a * math.exp(origin[i] / tau[i]), tau[i]] for c, a, i in found if origin[i] / tau[i] < _LARGEST]
+
+
+def _stretched_starts(x, y):
+    tau, beta = (g.ravel() for g in np.meshgrid(_times(x), [0.35, 0.5, 0.7, 1.0, 1.5, 2.5]))
+    found = _level_and_term(np.exp(-(x / tau[:, None]) ** beta[:, None]), y)
+    return [[c, a, tau[i], beta[i]] for c, a, i in found]
+
+
+def _algebraic_starts(x, y):
+    tau, b = (g.ravel() for g in np.meshgrid(_times(x), [0.3, 0.6, 1.0, 1.5, 2.5, 5.0]))
+    found = _level_and_term((1.0 + x / tau[:, None]) ** -b[:, None], y)
+    return [[c, a, tau[i], b[i]] for c, a, i in found]
+
+
+def _shifted_power_starts(x, y):
+    middle = float(np.exp(np.mean(np.log(x))))
+    return [[c, a * middle ** -_EXPONENTS[i], _EXPONENTS[i]]
+            for c, a, i in _level_and_term((x / middle) ** _EXPONENTS[:, None], y)]
+
+
+def _logistic_p_starts(x, y):
+    """Where the likelihood is highest, every setting counting the same. In the slope and the level of
+    the logits' straight line it has one peak, which Newton's steps climb from anywhere; in k and x0
+    a wall lies at k = 0."""
+    span, centre = float(np.ptp(x)), float(np.mean(x))
+    columns = np.column_stack([(x - centre) / span, np.ones_like(x)])
+    line, unlikely = np.zeros(2), len(y) * math.log(2.0)
+    for _ in range(20):
+        p = 1.0 / (1.0 + np.exp(-columns @ line))
+        weight = np.maximum(p * (1.0 - p), 1e-6)
+        step = np.linalg.solve(columns.T @ (weight[:, None] * columns), columns.T @ (y - p))
+        for _ in range(10):  # half as far while it is too far
+            there = columns @ (line + step)
+            new = float(np.sum(np.logaddexp(0.0, there) - y * there))
+            if new <= unlikely:
+                break
+            step /= 2.0
+        else:
+            break
+        line, unlikely, gained = line + step, new, unlikely - new
+        if gained < 1e-12 * len(y) or np.max(np.abs(line)) > 1e3:
+            break
+    k, level = line
+    return [[k / span, centre - span * level / k]]
+
+
+def _window_starts(x, y):
+    """The likeliest of a grid of windows, their two sides equally steep."""
+    span, first = float(np.ptp(x)), float(np.min(x))
+    up, down, k = (g.ravel() for g in np.meshgrid(np.linspace(-0.1, 1.0, 12), np.linspace(0.0, 1.1, 12), [8.0, 25.0, 80.0]))
+    up, down, k = (v[up < down] for v in (up, down, k))
+    at = (x - first) / span
+    p = 1.0 / ((1.0 + np.exp(-k[:, None] * (at - up[:, None]))) * (1.0 + np.exp(k[:, None] * (at - down[:, None]))))
+    p = np.clip(p, 1e-3, 1.0 - 1e-3)
+    i = int(np.argmax(np.log(p) @ y + np.log(1.0 - p) @ (1.0 - y)))
+    return [[k[i] / span, first + span * up[i], k[i] / span, first + span * down[i]]]
+
+
 @functools.lru_cache(maxsize=256)
 def _parse_formula(formula: str, params: Tuple[str, ...], variables: Tuple[str, ...],
                    x_symbol: sympy.Symbol):
@@ -280,7 +383,7 @@ def _parse_formula(formula: str, params: Tuple[str, ...], variables: Tuple[str, 
 @dataclass(frozen=True)
 class Law:
     """A named law shape: `formula` in its `variables` (x unless named) and `params`, a
-    starting guess, and its domain."""
+    starting guess (and for some laws more: see `starts`), and its domain."""
 
     name: str
     formula: str
@@ -290,6 +393,7 @@ class Law:
     positive_x: bool = False
     variables: Tuple[str, ...] = ("x",)
     positive_vars: Tuple[str, ...] = ()
+    others: Optional[Callable[..., Sequence[Sequence[float]]]] = None
 
     def parametrized(self, x_symbol: sympy.Symbol = X) -> Tuple[sympy.Expr, List[sympy.Symbol]]:
         """The formula as a SymPy expression and its parameter symbols. A one-variable law is
@@ -319,13 +423,7 @@ class Law:
         all ones. `x` is an array, or a dict of arrays for a law of several variables."""
         if x is None or y is None:
             return [1.0] * len(self.params)
-        if isinstance(x, dict):
-            x = {k: np.asarray(v, dtype=np.float64) for k, v in x.items()}
-        elif self.variables != ("x",):
-            raise ValueError(f"{self.name}'s variables are {', '.join(self.variables)}: pass x as a dict")
-        else:
-            x = np.asarray(x, dtype=np.float64)
-        y = np.asarray(y, dtype=np.float64)
+        x, y = self._data(x, y)
         try:
             with np.errstate(all="ignore"):
                 values = [float(v) for v in self.guess(x, y)]
@@ -334,6 +432,28 @@ class Law:
         if len(values) != len(self.params):
             raise RuntimeError(f"{self.name}: guess gave {len(values)} values for {len(self.params)} parameters")
         return self._off_zero(values, x, y)
+
+    def starts(self, x, y: np.ndarray) -> List[List[float]]:
+        """`initial`, and what else is worth trying where a law has more than one valley: the fit
+        begins at the one its own measure likes best."""
+        out = [self.initial(x, y)]
+        if self.others is not None:
+            try:
+                with np.errstate(all="ignore"):
+                    more = [[float(v) for v in values] for values in self.others(*self._data(x, y))]
+            except (ValueError, IndexError, FloatingPointError, np.linalg.LinAlgError, ZeroDivisionError, OverflowError):
+                more = []  # one setting only, say
+            out += [values for values in more if all(v != 0 and math.isfinite(v) for v in values)]
+        return out
+
+    def _data(self, x, y):
+        if isinstance(x, dict):
+            x = {k: np.asarray(v, dtype=np.float64) for k, v in x.items()}
+        elif self.variables != ("x",):
+            raise ValueError(f"{self.name}'s variables are {', '.join(self.variables)}: pass x as a dict")
+        else:
+            x = np.asarray(x, dtype=np.float64)
+        return x, np.asarray(y, dtype=np.float64)
 
     def _off_zero(self, values: List[float], x, y: np.ndarray) -> List[float]:
         """`values` with an exact zero (SymPy drops a zero Float literal, and with it the constant),
@@ -382,20 +502,24 @@ LAWS: Dict[str, Law] = {law.name: law for law in (
     Law("logistic", "c/(1 + exp(-k*(x - x0)))", ("c", "k", "x0"),
         "logistic step of height c at x0 (a survival curve)", _guess_logistic),
     Law("shifted_power", "c + a*x**b", ("c", "a", "b"),
-        "power-law approach to a limit (finite-size scaling)", _guess_shifted_power, positive_x=True),
+        "power-law approach to a limit (finite-size scaling)", _guess_shifted_power, positive_x=True,
+        others=_shifted_power_starts),
     # Approach to a steady state over time (density, damage): x is the generation, x >= 0.
     Law("relaxation", "c + a*exp(-x/tau)", ("c", "a", "tau"),
-        "exponential approach to the level c with time constant tau", _guess_relaxation),
+        "exponential approach to the level c with time constant tau", _guess_relaxation,
+        others=_relaxation_starts),
     Law("stretched_exponential", "c + a*exp(-(x/tau)**beta)", ("c", "a", "tau", "beta"),
-        "stretched (beta < 1) or compressed exponential approach to c", _guess_stretched),
+        "stretched (beta < 1) or compressed exponential approach to c", _guess_stretched,
+        others=_stretched_starts),
     Law("algebraic_relaxation", "c + a*(1 + x/tau)**(-b)", ("c", "a", "tau", "b"),
-        "power-law approach to c, as in coarsening", _guess_algebraic),
+        "power-law approach to c, as in coarsening", _guess_algebraic, others=_algebraic_starts),
     # Probabilities (fit with likelihood="binomial").
     Law("logistic_p", "1/(1 + exp(-k*(x - x0)))", ("k", "x0"),
-        "a probability stepping from 0 to 1 (k > 0) or 1 to 0 (k < 0) at x0", _guess_logistic_p),
+        "a probability stepping from 0 to 1 (k > 0) or 1 to 0 (k < 0) at x0", _guess_logistic_p,
+        others=_logistic_p_starts),
     Law("window", "1/((1 + exp(-k1*(x - x1)))*(1 + exp(k2*(x - x2))))", ("k1", "x1", "k2", "x2"),
         "a probability that rises at x1 and falls at x2: too sparse to start, too dense to last",
-        _guess_window),
+        _guess_window, others=_window_starts),
     # Two variables: survival over density rho and torus size L, one fit for every size. From
     # no transition (the same curve at every size) to a threshold that sharpens and drifts.
     Law("crossover", "1/(1 + exp(-w*(rho - r)))", ("r", "w"),
