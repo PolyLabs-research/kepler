@@ -702,7 +702,7 @@ together 94.4% to 96.5% of the time. Against the means: with one run in twenty g
 median rejects the wrong law more often (89% against 82% at 100 runs); with normal scatter less
 often (29% against 68%). The run was made from a second checkout of the marks' commit.
 
-## Where a law is scored when the scatter varies: a look, 2026-12-24
+## Where a law is scored when the scatter varies: two looks, 2026-12-24 and 25
 
 Found from research-loop on 2026-12-24. An early version of its `lab go`, which scored laws as
 Kepler did, was asked about a straight line whose runs all have the same error (3x plus noise of 1,
@@ -714,80 +714,116 @@ setting's own variance ("Scatter that changes with x", above, says why). So a la
 constants that are not the best it can do by that score. Where the variances differ a lot the
 constants follow the noisy settings, the law misses the quiet ones by more than their small errors
 allow, and a law with one constant more, which can follow both, came out far ahead. It needs no
-uneven runs. Fits to medians and grouped fits with `scatter="varying"` had the same fault.
+uneven runs, and more runs do not cure it. Fits to medians and grouped fits with `scatter="varying"`
+had the same fault.
 
 **Tried first and not taken: other constants.** Weighting the constants themselves by the variances
 (the form set aside in November) mended the score, and three independent reviews of it, with some
-40 simulations of their own, found what it cost:
+40 scripts of their own, found what it cost:
 
 - A setting's own mean sets its own weight, so where the scatter is a large share of the value the
   curve is pulled low, and the pull does not shrink as settings are added. With 30% scatter on the
-  linear scale the slope's 95% interval held the truth 89.8% of the time (94.1% weighted by the
-  runs), and a constant's 88.8% (96.4%).
+  linear scale a line's slope was inside its 95% interval 89.8% of the time (94.1% weighted by the
+  runs), and a law that is a constant, with 20% scatter in log space, 88.8% (96.4%).
 - Where no power of the mean describes the scatter the fit fell back on the numbers of runs, and the
   score had the fault again (15% to 19% in the worst cases).
 - A fit that starts from given constants is not screened for cancelling terms, so laws that had been
   refused were eligible; a law without a starting guess raised an error; and the outcome could
   depend on the order of the rows.
 
-What it would gain is in the constants: where the noise is absolute and the fit in log space, their
-mean square error was 0.12 to 0.17 of the present one. That is still to be had, with weights taken at
-the law's own fitted values, which held the truth 95% of the time in the reviewers' trial.
+What it would gain is in the constants. For a line with the same error everywhere, fitted in log
+space, the slope's mean square error would be about a tenth of the present one and the other
+constant's four tenths; for such an exponential, six tenths. That is still to be had, with weights
+taken at the law's own fitted values, which held the truth 95% of the time in the reviewers' trial.
 
-**What changed: the place of the score, and nothing else.** The sum of squares, BIC and AICc are
-taken at the constants that make that sum least, found from the reported ones, which stand where
-nothing better is found. The reported constants, their errors, the held-out test, lack of fit and
-the tests of ties are what they were to the last bit, on 1,200 fits of eight laws to 150 random data
-sets and on 320 grouped fits. The registered runs above therefore still say what they said. A law
-that owes its score to terms that cancel, or to a fit that did not converge, is refused like any
-other such law: that is, when no sound constants score within a point of it. In 1,440 fits of a
-true law with three constants it never happened.
+**What changed: the place of the score.** The sum of squares, BIC and AICc are taken at the
+constants that make that sum least, found from the reported ones. By that change alone (2b68584) the
+reported constants, their errors, the held-out test, lack of fit and the tests of ties are what they
+were to the last bit, on 1,200 fits of eight laws to 150 random data sets and 320 grouped fits, and
+on 583 more by a reviewer. (The mends below move them: in the last digits everywhere, and by more
+where a law's constants are barely determined.) So the registered runs above on held-out tests,
+intervals and ties still say what they said. What can move is what BIC chooses: the pattern named by
+`compare_sharing_runs(..., scatter="varying")`, and with it a verdict that rests on BIC, so
+`groups.py` is to be run again (salt 55, against its own marks).
+
+A law that owes its score to terms that cancel, or to a fit that did not converge, is refused like
+any other such law: that is, when no sound constants score within a point of it. In 1,440 fits of
+true laws with three constants it never happened; it does for a true law whose terms nearly cancel,
+as in any near-logarithm, and those were refused now and again before (the last table). Grouped fits
+are not looked at for cancelling terms, before or now.
 
 Lack of fit was moved to the same constants at first, and put back: it held its level there too, and
-saw a wrong law no more often (at 3 to 5 runs a setting 40%, 87%, 14%, 50% of the time in four
-situations, against 65%, 93%, 15%, 58% at the reported constants; 200 questions each).
+saw a wrong law no more often (a straight line against a power law, the same error everywhere and 15%
+scatter, 3 and 5 runs a setting: 40%, 87%, 14%, 50% of the time, against 65%, 93%, 15%, 58% at the
+reported constants; 200 questions each).
 
-**Look** (salt 71, 200 questions per cell, Kepler 3dbd6dc, `results/scoring-look.md`). How often the
-true law is ten BIC points behind one that contains it, scored at the reported constants / at its
-best:
+**Two looks**, 200 questions per cell: salt 71 (Kepler 3dbd6dc, `results/scoring-look.md`), and after
+a second review salt 73 (ee49cf1, `results/scoring-look2.md`), which has the new situations. How often
+the true law is ten BIC points behind one that contains it, scored at the reported constants / at
+its best (the second look; the first says the same):
 
 | Situation | 3 runs each | 5 each | 60 at the two noisiest | 60 at the two quietest |
 | --- | --- | --- | --- | --- |
-| line, same error everywhere, log space | 19.0% / 0.0% | 18.5% / 0.5% | 23.0% / 0.0% | 3.0% / 0.0% |
-| the same, by medians (12 each) | | 14.0% / 0.0% | 9.5% / 0.0% | 10.0% / 0.0% |
-| three such lines, grouped | | 24.0% / 0.0% | 27.5% / 0.0% | 2.0% / 0.0% |
-| exponential, same error everywhere, log space | 1.5% / 0.5% | 0.5% / 0.0% | 0.0% / 0.0% | 3.5% / 1.5% |
-| power law, shot noise | 2.5% / 1.0% | 0.5% / 0.0% | 0.0% / 0.0% | 0.5% / 0.0% |
-| line, 15% scatter, linear scale | 6.5% / 1.5% | 8.0% / 0.5% | 6.0% / 0.0% | 1.5% / 0.5% |
-| line, 30% scatter, linear scale | 9.5% / 0.0% | 6.0% / 0.0% | 3.5% / 0.0% | 3.0% / 0.5% |
-| whole numbers | 7.5% / 0.0% | 5.5% / 0.0% | 11.0% / 0.0% | 1.5% / 0.0% |
-| a constant, against a line | 2.0% / 2.0% | 1.0% / 0.5% | 0.0% / 0.0% | 1.0% / 0.5% |
-| power law, runs all alike (the control) | 2.0% / 1.0% | 0.0% / 0.0% | 0.5% / 0.5% | 0.5% / 0.0% |
+| line, same error everywhere, log space | 16.0% / 1.5% | 15.0% / 0.0% | 20.0% / 0.0% | 2.0% / 0.5% |
+| the same, by medians (12 each) | | 14.0% / 0.0% | 13.0% / 0.0% | 8.0% / 0.0% |
+| three such lines, grouped | | 21.5% / 0.0% | 23.5% / 0.0% | 2.0% / 0.0% |
+| exponential, same error everywhere, log space | 4.5% / 3.0% | 2.0% / 1.0% | 2.0% / 0.0% | 1.0% / 0.5% |
+| power law, shot noise | 4.0% / 1.0% | 0.5% / 0.0% | 1.0% / 0.0% | 1.5% / 0.5% |
+| line, 15% scatter, linear scale | 7.0% / 2.5% | 8.5% / 0.0% | 5.5% / 0.5% | 1.5% / 0.0% |
+| line, 30% scatter, linear scale | 6.5% / 0.0% | 4.5% / 0.0% | 6.0% / 0.5% | 3.5% / 1.0% |
+| whole numbers | 6.5% / 0.5% | 12.0% / 0.0% | 10.0% / 1.0% | 1.5% / 0.0% |
+| a constant, against a line | 2.5% / 2.0% | 0.5% / 0.5% | 0.5% / 0.5% | 0.0% / 0.0% |
+| power law, runs all alike (the control) | 1.5% / 0.0% | 0.0% / 0.0% | 1.0% / 0.5% | 0.0% / 0.0% |
 
-- **What it costs.** Ten points are harder to come by. A wrong law of the same size as the true one
-  is ruled out in 75% of questions, averaged over the cells, against 80%; with 30% scatter and 5 runs
-  in 9.5% against 44.5%. The old figure was not power that has been lost: there the wrong law ruled
-  out the true one in 5.5% of questions, and now in none. Ten points should mean a likelihood 150
-  times as large.
-- **What is left.** With 3 runs a setting the true law is still ruled out about 1% of the time,
-  because the variances are poorly known and the score takes them as known. (By the reviewers'
-  simulations: with 5 settings of 2 runs, in 5% to 6%; profiling the variances' level out would bring
-  that to 2%.) And where no power of the mean describes the scatter, wrong variances give wrong
-  scores wherever they are taken: up to 20.5% (30.5% before) with most runs in the middle where the
-  scatter is least.
+**What it costs.** Ten points are harder to come by.
 
-The marks for a registered run were written after this look (`marks.toml` [scoring]).
+- A wrong law of the same size as the true one is ruled out in 75% of questions, averaged over the
+  cells, against 81%; with 30% scatter and 5 runs in 10% against 48.5%. That was not power that has
+  been lost: there the wrong law ruled out the *true* one in 5.5% of questions, and now in 0.5%. At
+  equal rates of wrong rulings the new score sees more, in all but shot noise, where the two are
+  level (a reviewer's simulation, 15 cells of 10,000 data sets for each truth).
+- Where the law with a constant more is the true one, 10 + 6 x^0.6 against a line, it is found less
+  often: with 15% scatter in 38.5% of questions at 5 runs (65.5% before) and 75% with 60 at either end
+  (86.5% and 91.5%); with 30% scatter in 1% to 9% (6.5% to 33.5%). Most of that was overconfidence
+  too, but at 30% scatter a part was real: with each score's margin set so that a true line is ruled
+  out 1% of the time, the old one found a law of this kind in 18% of questions at 3 runs and 42% at 5,
+  the new one in 12% and 40% (with 15% scatter it is the other way round, 76% against 82% and 97%
+  against 99%; a reviewer's simulation).
+- Fitting with varying scatter takes about twice as long: each law is fitted twice.
 
-### Two faults found on the way, both mended
+**What is left.**
+
+- With few runs ten points are worth less than they say, because the score takes the variances as
+  known: a likelihood 150 times as large if they were, but in the reviewer's simulation 38 right
+  rulings to one wrong at 3 runs a setting, 63 to 1 at 5 and 104 to 1 at 20 (before: 6 to 1 at 3 runs,
+  and 5 to 1 at 5 and at 20). A true law is ruled out by one that contains it about 1% of the time
+  with 3 runs. Profiling the variances' common level out, (nu + K) ln(nu + S) for the sum S, would halve
+  that at no new fit, and is the next step to look at.
+- The curve reported is not the one scored, and where the variances differ a lot the two can lie far
+  apart: for a line with the same error everywhere, in log space, ten points or more in a third of
+  questions. `dispersion_design["rss_reported"]` says how far.
+- Where no power of the mean describes the scatter, wrong variances give wrong scores wherever they
+  are taken: up to 23% (32% before) with most runs in the middle where the scatter is least.
+
+The marks for a registered run were written after the second look (`marks.toml` [scoring]).
+
+### Faults found on the way, mended
 
 - **Constants of very different sizes.** The errors that come from runs invert the law's gradient
   squared, and with an amplitude of 3e-8 or less beside an exponent, or of 1e9 (1e6 on the linear
   scale), the inverse dropped the smaller direction. The exponent's error came out as 1e-17 or a tenth
-  of itself, unflagged, and a true power law failed its held-out test at the 1% level in 42 to 51 of
-  60 cases. Now in 0 or 1 of 60, whatever the unit.
+  of itself, unflagged, and a true power law (a x^1.5, noise of 2% to 13% of the value, 7 settings of 5
+  runs) failed its held-out test at the 1% level in 42 to 51 of 60 cases; now in 0 or 1.
+- **Fits in large and small units.** From about 1e9 up a straight line in log space came back at its
+  starting guess, marked as a success, and at 1e-9 and below at some wrong place: of 40 true lines the
+  slope's 95% interval held 27 at 1e10, against 39 in the unit 1. Such fits are now finished with
+  exact slopes, and a power law is no longer refused, nor its errors infinite, for the size of its
+  constants alone. Constants, errors, scores and flags are the same in every unit tried, 1e-19 to
+  1e15.
 - **Runs that repeat exactly.** Three runs of 0.1 have a mean of 0.10000000000000002, and the
   difference was taken for scatter: on the linear scale an exactly right law failed lack of fit and
   its held-out test at p below 1e-8.
 
-None of the registered runs above is touched by either: `scatter.py` and `medians.py` give the same
-numbers before and after all three changes, in all 31 cells (salt 4100, 60 questions each).
+None of the registered runs above on single laws is touched by these: `scatter.py` and `medians.py`
+give the same numbers with the published code and this branch, in all 31 cells (salt 4100, 60
+questions each).

@@ -1,0 +1,1252 @@
+{
+ "salt": 73,
+ "replicates": 200,
+ "cells": [
+  {
+   "situation": "line, absolute",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.16,
+    "by_wrong": 0.01,
+    "wrong_out": 0.97
+   },
+   "best": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.865
+   }
+  },
+  {
+   "situation": "line, absolute",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.15,
+    "by_wrong": 0.005,
+    "wrong_out": 0.995
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.985
+   }
+  },
+  {
+   "situation": "line, absolute",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.2,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "line, absolute",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.02,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "exponential, absolute",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.045,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.03,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "exponential, absolute",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.02,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "exponential, absolute",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.02,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "exponential, absolute",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "power, shot",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.04,
+    "by_wrong": 0.01,
+    "wrong_out": 0.81
+   },
+   "best": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.01,
+    "wrong_out": 0.69
+   }
+  },
+  {
+   "situation": "power, shot",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.96
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.915
+   }
+  },
+  {
+   "situation": "power, shot",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.0,
+    "wrong_out": 0.99
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.985
+   }
+  },
+  {
+   "situation": "power, shot",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.995
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.995
+   }
+  },
+  {
+   "situation": "line, 15%",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.07,
+    "by_wrong": 0.04,
+    "wrong_out": 0.725
+   },
+   "best": {
+    "ruled_out": 0.025,
+    "by_wrong": 0.015,
+    "wrong_out": 0.49
+   }
+  },
+  {
+   "situation": "line, 15%",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.085,
+    "by_wrong": 0.035,
+    "wrong_out": 0.885
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.79
+   }
+  },
+  {
+   "situation": "line, 15%",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.055,
+    "by_wrong": 0.005,
+    "wrong_out": 0.96
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.96
+   }
+  },
+  {
+   "situation": "line, 15%",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.99
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.985
+   }
+  },
+  {
+   "situation": "line, 30%",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.065,
+    "by_wrong": 0.045,
+    "wrong_out": 0.28
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.03
+   }
+  },
+  {
+   "situation": "line, 30%",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.045,
+    "by_wrong": 0.055,
+    "wrong_out": 0.485
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.005,
+    "wrong_out": 0.1
+   }
+  },
+  {
+   "situation": "line, 30%",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.06,
+    "by_wrong": 0.065,
+    "wrong_out": 0.655
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.28
+   }
+  },
+  {
+   "situation": "line, 30%",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.035,
+    "by_wrong": 0.02,
+    "wrong_out": 0.78
+   },
+   "best": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.005,
+    "wrong_out": 0.425
+   }
+  },
+  {
+   "situation": "constant",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.025,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.02,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "constant",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.005,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "constant",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.005,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "constant",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.0,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "whole numbers",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.065,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "whole numbers",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.12,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "whole numbers",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.1,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "whole numbers",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "power, relative",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.005,
+    "wrong_out": 0.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   }
+  },
+  {
+   "situation": "power, relative",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   }
+  },
+  {
+   "situation": "power, relative",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.01,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   }
+  },
+  {
+   "situation": "power, relative",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   }
+  },
+  {
+   "situation": "one loud setting",
+   "plan": "3 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.07,
+    "by_wrong": 0.0,
+    "wrong_out": 0.14
+   },
+   "best": {
+    "ruled_out": 0.005,
+    "by_wrong": 0.0,
+    "wrong_out": 0.03
+   }
+  },
+  {
+   "situation": "one loud setting",
+   "plan": "5 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.045,
+    "by_wrong": 0.0,
+    "wrong_out": 0.165
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.005
+   }
+  },
+  {
+   "situation": "one loud setting",
+   "plan": "60 at the noisy end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.025,
+    "by_wrong": 0.0,
+    "wrong_out": 0.33
+   },
+   "best": {
+    "ruled_out": 0.025,
+    "by_wrong": 0.0,
+    "wrong_out": 0.28
+   }
+  },
+  {
+   "situation": "one loud setting",
+   "plan": "60 at the quiet end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.015
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.0
+   }
+  },
+  {
+   "situation": "loud, linear",
+   "plan": "3 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.08,
+    "by_wrong": 0.01,
+    "wrong_out": 0.86
+   },
+   "best": {
+    "ruled_out": 0.04,
+    "by_wrong": 0.005,
+    "wrong_out": 0.765
+   }
+  },
+  {
+   "situation": "loud, linear",
+   "plan": "5 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.055,
+    "by_wrong": 0.0,
+    "wrong_out": 0.945
+   },
+   "best": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.905
+   }
+  },
+  {
+   "situation": "loud, linear",
+   "plan": "60 at the noisy end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.14,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.14,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "loud, linear",
+   "plan": "60 at the quiet end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.105,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.77
+   }
+  },
+  {
+   "situation": "least in the middle",
+   "plan": "3 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.095,
+    "by_wrong": 0.04,
+    "wrong_out": 0.105
+   },
+   "best": {
+    "ruled_out": 0.085,
+    "by_wrong": 0.035,
+    "wrong_out": 0.075
+   }
+  },
+  {
+   "situation": "least in the middle",
+   "plan": "5 each",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.17
+   },
+   "best": {
+    "ruled_out": 0.015,
+    "by_wrong": 0.0,
+    "wrong_out": 0.135
+   }
+  },
+  {
+   "situation": "least in the middle",
+   "plan": "60 at the noisy end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.005
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 0.005
+   }
+  },
+  {
+   "situation": "least in the middle",
+   "plan": "60 at the quiet end",
+   "follows": false,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.32,
+    "by_wrong": 0.155,
+    "wrong_out": 0.645
+   },
+   "best": {
+    "ruled_out": 0.23,
+    "by_wrong": 0.135,
+    "wrong_out": 0.595
+   }
+  },
+  {
+   "situation": "medians",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.14,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "medians",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.13,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "medians",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.08,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "groups",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.215,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "groups",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.235,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "groups",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "law",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.02,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   },
+   "best": {
+    "ruled_out": 0.0,
+    "by_wrong": 0.0,
+    "wrong_out": 1.0
+   }
+  },
+  {
+   "situation": "bent, 15%",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.505,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.25,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 15%",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.655,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.385,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 15%",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.915,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.745,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 15%",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.865,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.755,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 30%",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.065,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.01,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 30%",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.175,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.035,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 30%",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.335,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.07,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "bent, 30%",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "richer",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.0,
+   "newly_refused": 0.0,
+   "reported": {
+    "ruled_out": 0.15,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": 0.09,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "near a logarithm",
+   "plan": "3 each",
+   "follows": true,
+   "asks": "refused",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.115,
+   "newly_refused": 0.125,
+   "reported": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "near a logarithm",
+   "plan": "5 each",
+   "follows": true,
+   "asks": "refused",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.13,
+   "newly_refused": 0.09,
+   "reported": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "near a logarithm",
+   "plan": "60 at the noisy end",
+   "follows": true,
+   "asks": "refused",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.13,
+   "newly_refused": 0.01,
+   "reported": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  },
+  {
+   "situation": "near a logarithm",
+   "plan": "60 at the quiet end",
+   "follows": true,
+   "asks": "refused",
+   "skipped": 0,
+   "questions": 200,
+   "refused": 0.13,
+   "newly_refused": 0.035,
+   "reported": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   },
+   "best": {
+    "ruled_out": null,
+    "by_wrong": null,
+    "wrong_out": null
+   }
+  }
+ ],
+ "code": {
+  "commit": "ee49cf1899e8f9dfa1b014c78350fbf5fdd8c93a",
+  "dirty": true
+ },
+ "python": "3.12.3",
+ "seconds": 314.23414611816406
+}

@@ -23,7 +23,7 @@ python benchmark/tallies.py --salt 31 --replicates 1000 --out benchmark/results/
 python benchmark/scatter.py --salt 41 --replicates 1000 --out benchmark/results/scatter-look
 python benchmark/groups.py --salt 51 --replicates 1000 --out benchmark/results/groups-look
 python benchmark/medians.py --salt 61 --replicates 1000 --out benchmark/results/medians-look
-python benchmark/scoring.py --salt 71 --replicates 200 --out benchmark/results/scoring-look
+python benchmark/scoring.py --salt 73 --replicates 200 --out benchmark/results/scoring-look2
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions
