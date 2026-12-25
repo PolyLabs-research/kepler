@@ -77,4 +77,4 @@ A true law whose terms nearly cancel: how often it was refused as ill-conditione
 | near a logarithm | 60 at the noisy end | 13.0% | 1.0% |
 | near a logarithm | 60 at the quiet end | 13.0% | 3.5% |
 
-Kepler ee49cf1899e8f9dfa1b014c78350fbf5fdd8c93a (uncommitted changes: True), Python 3.12.3, 314 s.
+Kepler c9adac0b96e417a9547898e634179297657dd778 (uncommitted changes: False), Python 3.12.3, 280 s.

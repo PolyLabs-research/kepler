@@ -758,7 +758,7 @@ scatter, 3 and 5 runs a setting: 40%, 87%, 14%, 50% of the time, against 65%, 93
 reported constants; 200 questions each).
 
 **Two looks**, 200 questions per cell: salt 71 (Kepler 3dbd6dc, `results/scoring-look.md`), and after
-a second review salt 73 (@@LOOK2@@, `results/scoring-look2.md`), which has the new situations. How often
+a second review salt 73 (c9adac0, `results/scoring-look2.md`), which has the new situations. How often
 the true law is ten BIC points behind one that contains it, scored at the reported constants / at
 its best (the second look; the first says the same):
 
