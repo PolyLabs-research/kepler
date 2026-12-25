@@ -55,11 +55,11 @@ _CLEAN = 1e-7              # so little left that a second pass is not worth its 
 _NOTHING = 1e-13           # and so little that rounding is all there is
 # A residual that is not finite (a law outside its domain) is replaced by a penalty, and a finite
 # one is clipped to the same limit: a thousand times the largest residual at the starting values,
-# a million times the data's size at least, and never past 1e150, where a square would overflow.
-# An absolute limit flattened the sum of squares wherever a law's residuals are larger than that:
-# NIST's MGH10 has residuals of 1.7e7 at its first start, the optimiser saw no slope, stopped, and
-# the fit was reported a success.
-_PENALTY = 1e6
+# or the data's size, and never past 1e150, where a square would overflow. An absolute limit
+# flattened the sum of squares wherever a law's residuals are larger than that: NIST's MGH10 has
+# residuals of 1.7e7 at its first start, the optimiser saw no slope, stopped, and the fit was
+# reported a success. And where they are far smaller it drowned them.
+_PENALTY = 1e3
 _LIMIT = 1e150
 
 NOT_CONVERGED = "stopped at the evaluation limit before converging"
@@ -147,7 +147,7 @@ def clip_limit(start_residuals) -> float:
     r = np.abs(np.asarray(start_residuals, dtype=np.float64))
     finite = r[np.isfinite(r)]
     largest = float(np.max(finite)) if finite.size else 0.0
-    return float(min(_LIMIT, max(_PENALTY, 1e3 * largest)))
+    return float(min(_LIMIT, _PENALTY * max(largest, 1.0)))
 
 
 def bounded(residuals, limit: float) -> np.ndarray:

@@ -216,7 +216,9 @@ def identify(value: float, stderr: float, k: float = 2.0, named: bool = True,
 
 
 def identify_fit(fit, k: float = 2.0, names: Optional[Sequence[str]] = None) -> Dict[str, List[ConstantMatch]]:
-    """identify() for each constant of a fit (kepler.Fit or GroupFit), by name."""
+    """identify() for each constant of a fit (kepler.Fit or GroupFit), by name. That a constant with
+    a unit "is" 3 is a statement about the unit: it says something where x and y are pure numbers
+    (cells, steps, counts). For data in seconds or metres give `names`, the constants without one."""
     names = list(names) if names is not None else list(fit.param_names)
     out = {}
     for name in names:

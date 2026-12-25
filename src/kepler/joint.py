@@ -42,7 +42,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import Inside, _check_space, _point_weights, middle_of, powers_about
+from kepler.refine import Inside, _check_space, _point_weights, about_the_middle
 from kepler.solve import covariance, data_size, least_sum, minimise, on_scale, out_of_reach
 
 
@@ -266,12 +266,11 @@ def fit_groups(
     group_rows = [np.flatnonzero(gidx == g) for g in range(len(groups))]
     # Every group's law written about one middle (kepler.refine.Inside). A constant that the groups
     # share stays as it is where the exponent beside it is each group's own: it is then the value
-    # where x is 1 that is shared, and nowhere else are the groups level.
+    # where x is 1 (or 0) that is shared, and nowhere else are the groups level.
     free = {s for p, s in zip(law.params, symbols) if p not in shared}
-    leave = [s for s, _, e in powers_about(expr, tuple(symbols), _variable_symbols(law.variables))[2]
+    leave = [s for s, _, e in about_the_middle(expr, tuple(symbols), _variable_symbols(law.variables))[2]
              if s not in free and e.free_symbols & free]
-    at = [middle_of(c) for c in cols]
-    inside = [Inside(expr, symbols, _variable_symbols(law.variables), [c[r] for c in cols], at=at, leave=leave)
+    inside = [Inside(expr, symbols, _variable_symbols(law.variables), [c[r] for c in cols], whole=cols, leave=leave)
               for r in group_rows]
     turned = _Turned(inside, layout.index)
 
@@ -472,20 +471,27 @@ def compare_sharing(
     patterns: Optional[Sequence[Sequence[str]]] = None,
     *,
     occam_window: float = OCCAM_WINDOW,
-    anchor: Optional[float] = None,
+    anchor: Union[None, str, float] = "unit",
     **kwargs,
 ) -> Sharing:
     """Fit every sharing pattern (each subset of the law's constants, unless `patterns` names
     some) and say which the data support (see the module docstring). Keyword arguments go to
-    fit_groups. `anchor`: a value of x at which the groups' level is compared
-    (kepler.groups.anchored_law). Without it a tie on the constant that scales or shifts the law is
-    a tie at the law's own origin, which for a power law or a logarithm is wherever x's unit puts 1:
-    another question in metres than in kilometres."""
+    fit_groups. `anchor`, as in kepler.groups.compare_sharing_runs: x is counted in units of the
+    middle of the data ("unit"), so that whether groups share a power law's amplitude is asked there
+    and not where x's unit puts 1 (None); a value of x compares the level of any law there."""
     law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
-    if anchor is not None:
+    if anchor is not None and law.variables == ("x",):
         from kepler.groups import anchored_law
 
-        law, _ = anchored_law(law, anchor)
+        if isinstance(anchor, str) and anchor not in ("unit", "centre"):
+            raise ValueError(f"anchor is None, \"unit\", \"centre\" or a value of x (got {anchor!r})")
+        xs = np.asarray(x["x"] if isinstance(x, Mapping) else x, dtype=np.float64)
+        if not isinstance(anchor, str):
+            law, _ = anchored_law(law, float(anchor))
+        elif np.all(xs > 0):
+            law, _ = anchored_law(law, float(np.exp(np.mean(np.log(xs)))), level=anchor == "centre")
+        elif anchor == "centre":
+            law, _ = anchored_law(law, float(np.mean(xs)))
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]
     patterns = [tuple(p) for p in patterns]

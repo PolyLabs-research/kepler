@@ -182,7 +182,7 @@ def _to_natural(family: str, u: np.ndarray) -> Tuple[float, ...]:
 def _start(family: str, tail: np.ndarray, xmin: float, discrete: bool) -> np.ndarray:
     logs = np.log(tail / (xmin - 0.5 if discrete else xmin))
     alpha = 1.0 + len(tail) / max(float(np.sum(logs)), 1e-9)
-    spread = max(float(np.mean(tail) - xmin), 1e-3)
+    spread = float(np.mean(tail) - xmin) or 1e-3 * xmin
     if family == "power_law":
         return np.array([math.log(max(alpha - 1.0, 1e-3))])
     if family == "exponential":
@@ -204,9 +204,10 @@ def _nll(family, tail, xmin, discrete) -> Callable[[np.ndarray], float]:
     return f
 
 
-def _hessian(f: Callable[[np.ndarray], float], x: np.ndarray) -> np.ndarray:
+def _hessian(f: Callable[[np.ndarray], float], x: np.ndarray, sizes: np.ndarray) -> np.ndarray:
+    """Second differences of f at x, with steps of a thousandth of each constant's own size."""
     k = len(x)
-    h = 1e-4 * np.maximum(np.abs(x), 1e-2)
+    h = 1e-3 * sizes
     H = np.zeros((k, k))
     f0 = f(x)
     for i in range(k):
@@ -340,7 +341,11 @@ def fit_distribution(samples: Sequence[float], family: str, xmin: Optional[float
         return r
 
     try:
-        cov = np.linalg.inv(_hessian(nll_natural, natural))
+        # a rate is as large as itself, and the mean of the logs, which is where the unit is, as their
+        # spread
+        sizes = np.abs(natural) if family != "lognormal" else np.full(2, natural[1])
+        scaled = _hessian(nll_natural, natural, sizes) * np.outer(sizes, sizes)
+        cov = np.linalg.inv(scaled) * np.outer(sizes, sizes)
         err = [float(math.sqrt(c)) if c > 0 else math.nan for c in np.diag(cov)]
     except np.linalg.LinAlgError:
         err = [math.nan] * k

@@ -328,7 +328,7 @@ def test_anchored_the_verdict_can_say_which_constant_differs():
     at_one = compare_sharing_runs("power", runs, scatter="varying", anchor=None)
     assert sharing_verdict(at_one, names).shared is None
     at_middle = compare_sharing_runs("power", runs, scatter="varying")
-    assert at_middle.best.fit.dispersion_design["anchor"] == {"x": 16.0, "constant": "a", "kind": "scale"}
+    assert at_middle.best.fit.dispersion_design["anchor"] == {"x": 16.0, "constant": "a", "kind": "unit"}
     verdict = sharing_verdict(at_middle, names, labels={"a": "the level at x = 16 (a)"})
     assert verdict.shared == ("b",) and verdict.differ == ("a",) and verdict.decided_by == "tests"
     assert "differ in the level at x = 16 (a) and are not distinguished in b" in verdict.note

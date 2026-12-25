@@ -1,14 +1,16 @@
 """The same measurements in other units of x and y are one experiment: every fit, flag, test and
 choice has to come out the same (kepler.solve)."""
 import itertools
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import sympy
 
-from kepler import (LAWS, compare_replicates, compare_sharing, compare_sharing_runs, effective_sigma, fit,
-                    fit_group_runs, fit_groups, fit_replicates, fit_runs, fit_tally, heldout_test, identify,
-                    intervals, lack_of_fit, predict, rank, separation, sharing_verdict, summarise, tally)
+from kepler import (LAWS, compare_replicates, compare_sharing, compare_sharing_runs, effective_sigma,
+                    find_integer_laws, fit, fit_distribution, fit_group_runs, fit_groups, fit_replicates, fit_runs,
+                    fit_tally, heldout_test, identify, intervals, lack_of_fit, predict, rank, separation,
+                    sharing_verdict, summarise, tally)
 from kepler.fitting import _gradient_fn, _variable_symbols
 from kepler.refine import (cancellation_ratio, count_constants, gradient_fn, refine_ar, refine_expression, refine_ode,
                            simulate_linear_ode)
@@ -182,9 +184,7 @@ def test_groups_in_every_unit():
 
     def shared(l, u, scatter):
         runs = {g: summarise(x * l, v * u, "log") for g, v in y.items()}
-        # (whether two groups share the value at x = 1 depends on what 1 is: it is compared at the
-        # middle of the data)
-        found = compare_sharing_runs("power", runs, scatter=scatter, anchor="centre", simulations=400)
+        found = compare_sharing_runs("power", runs, scatter=scatter, simulations=400)
         return fit_group_runs("power", runs, shared=("b",), scatter=scatter), found
 
     for scatter in ("pooled", "varying"):
@@ -244,6 +244,17 @@ def test_simulated_chances_are_the_same_number_in_every_unit():
 
         for l, u in UNITS:
             assert told(l, u) == pytest.approx(told(1.0, 1.0), abs=1e-3)
+
+
+def test_simulated_chances_of_counts_are_the_same_number_in_every_unit_of_time():
+    rng = np.random.default_rng(23)
+    x, new_x = np.repeat(SETTINGS, 5), np.repeat([80.0, 120.0], 5)
+    counts, new_counts = (rng.poisson(0.4 * v ** 0.7 * rng.gamma(4.0, 1 / 4.0, len(v))) for v in (x, new_x))
+    told = set()
+    for year in (1.0, 365.25, 3.156e7, 1e-9):
+        f = fit_tally("power", tally(x, counts, "counts", exposure=year))
+        told.add(heldout_test(f, tally(new_x, new_counts, "counts", exposure=year)).p)
+    assert max(told) - min(told) < 1e-3, told  # drawn from the same worlds
 
 
 def test_the_middle_of_a_grid_is_one_setting():
@@ -340,6 +351,103 @@ def test_the_error_of_a_median_of_precise_runs():
 
     values = 1e-6 * np.random.default_rng(23).standard_normal(25)
     assert maritz_jarrett(values + 43.7) == pytest.approx(maritz_jarrett(values), rel=1e-6)
+
+
+def test_a_step_at_nothing_in_every_unit():
+    """A threshold at x = 0 starts from no size of its own."""
+    x = np.linspace(-3.0, 3.0, 7)
+    survivors = [0, 1, 3, 5, 8, 9, 10]
+    one = fit("logistic_p", x, survivors, likelihood="binomial", trials=10)
+    assert abs(one.value("x0")) < one.error("x0")
+    for l in (1e-19, 1e-6, 1e-3, 1e6, 1e19):
+        other = fit("logistic_p", x * l, survivors, likelihood="binomial", trials=10)
+        assert (other.value("k") * l, other.value("x0") / l) == pytest.approx((one.value("k"), one.value("x0")), rel=1e-5)
+        assert other.error("x0") / l == pytest.approx(one.error("x0"), rel=1e-5)
+
+
+def test_a_sharp_step_keeps_its_error_in_every_unit():
+    """Far from the step a slope is 0 written as inf / inf, and is then taken by differences."""
+    x = np.array([0.0, 0.25, 0.4, 0.499, 0.4995, 0.5, 0.5005, 0.501, 0.6, 0.75, 1.0])
+    survivors = [0, 0, 0, 5, 5, 17, 24, 35, 40, 40, 40]
+    one = fit("logistic_p", x, survivors, likelihood="binomial", trials=40)
+    for l in (3e-9, 1e-9, 1e-10, 1e-15, 1e9):
+        other = fit("logistic_p", x * l, survivors, likelihood="binomial", trials=40)
+        assert other.error("x0") / l == pytest.approx(one.error("x0"), rel=1e-4)
+
+
+@pytest.mark.parametrize("r", [0.36, 0.27])  # one size crosses one half on this grid, or all three do
+def test_a_transition_in_every_unit_of_size_and_density(r):
+    rng = np.random.default_rng(20)
+    rho, L = (g.ravel() for g in np.meshgrid(np.linspace(0.20, 0.34, 8), [16.0, 32.0, 128.0]))
+    p = 1 / (1 + np.exp(-3.0 * L ** 0.6 * (rho - r + 5.0 / L * (r > 0.3))))
+    lives = rng.binomial(50, p)
+    laws = ("crossover", "sharpening", "fss_logistic")
+    one = [fit(law, {"rho": rho, "L": L}, lives, likelihood="binomial", trials=50) for law in laws]
+    for l, d in ((1e-3, 1.0), (1e15, 1.0), (1e-19, 1.0), (1.0, 1e-6), (1.0, 1e9), (5e-3, 1e3)):
+        other = [fit(law, {"rho": rho * d, "L": L * l}, lives, likelihood="binomial", trials=50) for law in laws]
+        assert [f.rss for f in other] == pytest.approx([f.rss for f in one], abs=1e-3)
+        assert other[1].value("r") / d == pytest.approx(one[1].value("r"), rel=1e-5)
+
+
+def test_an_empty_count_rewards_no_rate_below_zero():
+    """Counts 0 0 1 2 2: with nothing counted the likelihood of a rate is e^-rate, which would grow
+    without end below zero."""
+    x = np.array([1.0, 2, 4, 8, 16])
+    names = ("constant", "logarithmic", "linear", "power")
+    for counts in ([0, 0, 1, 2, 2], [0, 0, 1, 5, 20], [0, 0, 0, 0, 3]):
+        best = set()
+        for exposure in (1.0, 365.25, 3.156e7, 1e-12):
+            fits = [fit(law, x, counts, likelihood="poisson", exposure=exposure) for law in names]
+            expected = np.array([predict(f, x)[0] * exposure for f in fits])
+            assert np.all(expected > -1e-3), expected.min()
+            best.add(rank(fits).best.name)
+        assert len(best) == 1, best
+
+
+def test_a_law_that_cannot_be_worked_out_through_empty_settings_is_refused():
+    counts = tally(np.repeat([1.0, 2, 4, 8, 16, 32], 4), [0] * 12 + [0, 1, 0, 1, 1, 2, 0, 3, 4, 2, 6, 3], kind="counts")
+    line = fit_tally("linear", counts)
+    assert line.success and line.ill_conditioned
+    assert not fit_tally("power", counts).ill_conditioned
+
+
+def test_a_constant_too_large_to_be_held_says_so():
+    """Lives against stress, falling as its 17.5th power: in pascals the constant is 1e155, and the
+    square of its error is beyond a double."""
+    rng = np.random.default_rng(21)
+    stress = np.linspace(200.0, 420.0, 12)
+    lives = 1e6 * (stress / 300.0) ** -17.5 * np.exp(0.1 * rng.standard_normal(12))
+    one = fit("power", stress, lives, space="log")
+    assert not one.ill_conditioned and one.value("b") == pytest.approx(-17.5, abs=0.5)
+    pascal = fit("power", stress * 1e6, lives, space="log")
+    assert pascal.ill_conditioned and "give x in" in pascal.message
+
+
+@pytest.mark.parametrize("family", ["power_law", "exponential", "lognormal", "truncated_power_law"])
+def test_tails_in_every_unit(family):
+    draws = 2.0 + np.random.default_rng(22).exponential(3.0, 300)
+    one = fit_distribution(draws, family, xmin=2.0)
+    assert all(np.isfinite(e) for e in one.stderr.values())
+    for u in (1e-19, 1e-6, 1e5, 1e6, 1e19):
+        other = fit_distribution(draws * u, family, xmin=2.0 * u)
+        for name, value_, scale in ((n, v, 1.0 / u if n == "lambda" else 1.0) for n, v in one.params.items()):
+            shift = np.log(u) if name == "mu" else 0.0
+            assert other.params[name] == pytest.approx(value_ * scale + shift, rel=1e-4)
+            assert other.stderr[name] == pytest.approx(one.stderr[name] * scale, rel=1e-3)
+
+
+def test_an_exact_law_in_every_unit():
+    """An odd part, 1 1 3 1 5 3 7 1, in thousandths or sixtieths; and data that are not whole."""
+    n, y = list(range(1, 9)), [1, 1, 3, 1, 5, 3, 7, 1]
+    one = find_integer_laws(n, y)
+    for unit in (Fraction(1000), Fraction(1, 60), Fraction(3, 7)):
+        other = find_integer_laws(n, [v * unit for v in y])
+        assert len(other) == len(one) and other[0].expression.endswith("odd(n)")
+        assert all(b(m) == a(m) * unit for a, b in zip(one, other) for m in range(9, 40))
+    decimal = find_integer_laws(range(1, 11), [(m * m - m + 41) / 1000 for m in range(1, 11)])[0]
+    assert decimal(20) == Fraction(421, 1000)
+    with pytest.raises(ValueError, match="whole"):
+        find_integer_laws([1.5, 2.5, 3.5, 4.5], [37, 57, 77, 97])
 
 
 # --- what the data do not say is refused in every unit ------------------------------------------

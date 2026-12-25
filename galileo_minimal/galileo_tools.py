@@ -62,6 +62,7 @@ from features import (
 )
 from expression import (
     ExpressionParseError,
+    curve_to_string,
     expression_to_string,
     format_ar_equation,
     format_ode_equation,
@@ -955,7 +956,7 @@ class GalileoTools:
                 else:
                     out["fit"] = self._fit_metrics(expr_n, x_n, y_n, y_scale)
                 readable = prune_small_terms(norm.readable_inverse(expr_n), x_arr, float(np.max(np.abs(y_arr))))
-                out["equation"] = expression_to_string(readable)
+                out["equation"] = curve_to_string(readable, x_arr)
                 out["equation_normalized"] = expression_to_string(expr_n)
 
             elif domain == "timeseries":

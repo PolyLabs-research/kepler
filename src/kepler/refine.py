@@ -50,6 +50,7 @@ from kepler.solve import (
     TOLD_APART,
     condition_number,
     data_size,
+    least_sum,
     minimise,
     on_scale,
 )
@@ -149,8 +150,8 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
         with np.errstate(all="ignore"):
             return _real(f(*cols, *params), len(cols[0]))
 
-    def difference(cols, params, j: int) -> np.ndarray:
-        h = 1e-6 * (abs(float(params[j])) or 1.0)
+    def difference(cols, params, j: int, size: float = 1.0) -> np.ndarray:
+        h = 1e-6 * (abs(float(params[j])) or size)
         up, down = [float(v) for v in params], [float(v) for v in params]
         up[j] += h
         down[j] -= h
@@ -172,83 +173,123 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
             # where the law itself is finite, difference it numerically instead.
             rows = np.flatnonzero(np.any(bad, axis=1))
             sub = [c[rows] if np.ndim(c) else c for c in cols]
-            if np.all(np.isfinite(value(sub, params))):
+            with np.errstate(all="ignore"):
+                there = np.all(np.isfinite(value(sub, params)))
+            if there:
                 for j in np.flatnonzero(np.any(bad, axis=0)):
                     col = out[rows, j]
-                    out[rows, j] = np.where(np.isfinite(col), col, difference(sub, params, j))
+                    # (a constant of 0 is as large as what moves the law by its own size)
+                    known = np.abs(out[np.isfinite(out[:, j]), j])
+                    size = np.max(np.abs(value(cols, params))) / (np.max(known) if known.size else 0.0) or 1.0
+                    size = size if np.isfinite(size) else 1.0
+                    out[rows, j] = np.where(np.isfinite(col), col, difference(sub, params, j, size))
         return out
 
     return value, grad
 
 
 @functools.lru_cache(maxsize=1024)
-def powers_about(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], variables: Tuple[sympy.Symbol, ...],
-                 leave: Tuple[sympy.Symbol, ...] = ()):
-    """(`param_expr` with each a*x**b in it, a and b constants, written a*(x/x0)**b; the symbols x0,
-    one a variable; (a, which variable, b) for each). It is the same law, whose `a` is that term's
-    size at x0 and not where x is 1, wherever that lies in x's unit. Only a constant that stands
-    nowhere else is rewritten, and none in `leave`."""
-    middles = tuple(sympy.Symbol(f"{v}0__", positive=True) for v in variables)
+def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], variables: Tuple[sympy.Symbol, ...],
+                     leave: Tuple[sympy.Symbol, ...] = ()):
+    """`param_expr` with each a*x**b in it written a*(x/x0)**b, and each a*exp(b*x) written
+    a*exp(b*(x - x0)) (the same for exp(b*x**2), exp(-x/tau) and their like): the same law, whose `a`
+    is that term's size in the middle of the data and not where x is 1, or 0, wherever that lies in
+    x's unit. Only a constant that stands nowhere else is rewritten, and none in `leave`.
+
+    Returns (the expression; its middles: the symbol of each, and what it is the middle of, "power"
+    or "mean", and of which expression in the variables; (a, which middle, b) for each)."""
+    middles: List[Tuple[sympy.Symbol, str, sympy.Expr]] = []
     moved = []
+
+    def middle(kind: str, of: sympy.Expr) -> int:
+        for i, (_, k, e) in enumerate(middles):
+            if (k, e) == (kind, of):
+                return i
+        middles.append((sympy.Symbol(f"middle{len(middles)}__", positive=True if kind == "power" else None), kind, of))
+        return len(middles) - 1
+
+    fixed = set(variables)
     for symbol in symbols:
         homes = [n for n in sympy.preorder_traversal(param_expr) if symbol in n.args]
         if symbol in leave or not homes or not all(n.is_Mul for n in homes):
             continue
-        for i, v in enumerate(variables):
-            powers = [{f for f in n.args if f.is_Pow and f.base == v and f.exp.free_symbols
-                       and not f.exp.free_symbols & {*variables, symbol}} for n in homes]
-            common = set.intersection(*powers)
-            if len(common) != 1:
+        for factor in sorted(set.intersection(*({f for f in n.args if f != symbol} for n in homes)), key=str):
+            if factor.is_Pow and factor.base in fixed:
+                rate, of, kind = factor.exp, factor.base, "power"
+            elif isinstance(factor, sympy.exp):
+                rate, of = factor.exp.as_independent(*variables, as_Add=False)
+                kind = "mean"
+            else:
                 continue
-            power = common.pop()
+            if not rate.free_symbols or rate.free_symbols & {*fixed, symbol} or of.free_symbols - fixed or of == 1:
+                continue
+            i = middle(kind, of)
+            here = middles[i][0]
+            written = (of / here) ** rate if kind == "power" else sympy.exp(rate * (of - here), evaluate=False)
             param_expr = param_expr.replace(
-                lambda n: n.is_Mul and symbol in n.args and power in n.args,
-                lambda n: n.func(*[(v / middles[i]) ** power.exp if f == power else f for f in n.args]))
-            moved.append((symbol, i, power.exp))
-            break
-    return param_expr, middles, tuple(moved)
-
-
-def middle_of(column: np.ndarray) -> float:
-    """The geometric mean of a variable that is above zero, and 1 for any other."""
-    column = np.asarray(column, dtype=np.float64)
-    return float(np.exp(np.mean(np.log(column)))) if len(column) and np.all(column > 0) else 1.0
+                lambda n: n.is_Mul and symbol in n.args and factor in n.args,
+                lambda n: n.func(*[written if f == factor else f for f in n.args], evaluate=False))
+            moved.append((symbol, i, rate))
+    return param_expr, tuple(middles), tuple(moved)
 
 
 class Inside:
-    """A law as the solver sees it, written about the middle of its data (powers_about): x in
+    """A law as the solver sees it, written about the middle of its data (about_the_middle): x in
     nanometres and x in light years are then the same numbers, and so are the constants. A power's
     amplitude where x is 1 and its exponent trade off the more sharply the further off that is,
-    along a valley so bent that a fit crawls.
+    along a valley so bent that a fit crawls; and so do an exponential's value in the year 0 and its
+    rate.
 
-    `value` and `slopes` take the inner constants, and `value_at` other settings; `inner` and
-    `outer` turn one kind into the other, and `turn` is d outer / d inner. `at`: the middles, when
-    they are not those of `cols`; `leave`: constants that stay as they are."""
+    `value` and `slopes` take the inner constants, and `value_at` other settings; `along` is the
+    law's slope in x. `inner` and `outer` turn one kind of constants into the other, and `turn` is
+    d outer / d inner. `whole`: the data whose middle it is, when `cols` are some of them; `leave`:
+    constants that stay as they are."""
 
     def __init__(self, param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol],
-                 cols: Sequence[np.ndarray], at: Optional[Sequence[float]] = None,
-                 leave: Sequence[sympy.Symbol] = ()):
+                 cols: Sequence[np.ndarray], whole: Optional[Sequence[np.ndarray]] = None,
+                 leave: Sequence[sympy.Symbol] = (), shifts: Optional[Sequence[float]] = None):
         symbols, variables = tuple(symbols), tuple(variables)
-        expr, middles, moved = powers_about(param_expr, symbols, variables, tuple(leave))
-        self.at = list(at) if at is not None else [middle_of(c) for c in cols]
-        keep = sorted({i for _, i, _ in moved})
-        value, grad = gradient_fn(expr, symbols, (*variables, *(middles[i] for i in keep)))
-
-        def given(cols):
-            return [*cols, *(np.full(len(cols[0]), self.at[i]) for i in keep)]
-
-        there = given(cols)
+        self.expr, middles, moved = about_the_middle(param_expr, symbols, variables, tuple(leave))
+        names = tuple(s for s, _, _ in middles)
+        if shifts is None:
+            shifts = [_shift(kind, compile_numpy(variables, of), whole if whole is not None else cols)
+                      for _, kind, of in middles]
+        self.shifts = tuple(shifts)  # the middles as they stand in an exponent: log x0, or x0
+        at = [math.exp(s) if kind == "power" else s for s, (_, kind, _) in zip(self.shifts, middles)]
+        value, grad = gradient_fn(self.expr, symbols, (*variables, *names))
+        self._given = lambda cols: [*cols, *(np.full(len(cols[0]), m) for m in at)]
+        there = self._given(cols)
         self.value = lambda p: value(there, p)
         self.slopes = lambda p: grad(there, p)
-        self.value_at = lambda cols, p: value(given(cols), p)
-        self.moved = [(symbols.index(a), math.log(self.at[i]), compile_numpy(symbols, e),
+        self.value_at = lambda cols, p: value(self._given(cols), p)
+        self._args = symbols, variables, names
+        self.moved = [(symbols.index(a), self.shifts[i], compile_numpy(symbols, e),
                        compile_numpy(symbols, _derivatives(e, symbols))) for a, i, e in moved]
+
+    def along(self, cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
+        """d law / d x at settings `cols` of a law of one variable: written out, and by a one-sided
+        difference where that is not a number though the law is (at x = 0, say)."""
+        symbols, variables, names = self._args
+        (x,), n = cols, len(cols[0])
+        try:
+            slope = compile_numpy((*variables, *names, *symbols), sympy.diff(self.expr, variables[0]))
+            with np.errstate(all="ignore"):
+                out = _real(slope(*self._given(cols), *params), n)
+        except Exception:
+            out = np.full(n, np.nan)
+        lost = np.isnan(out)
+        if np.any(lost):
+            h = 1e-6 * np.where(x != 0, np.abs(x), float(np.max(np.abs(x))) or 1.0)
+            with np.errstate(all="ignore"):
+                ahead = (self.value_at([x + h], params) - self.value_at([x], params)) / h
+            out = np.where(lost, ahead, out)
+        return out
 
     def _turned(self, params: Sequence[float], sign: float) -> np.ndarray:
         out = np.array([float(v) for v in params])
         with np.errstate(all="ignore"):
-            for j, log_at, exponent, _ in self.moved:  # (no exponent holds a constant that is moved)
-                out[j] = out[j] * np.exp(sign * log_at * float(exponent(*params)))
+            for j, shift, rate, _ in self.moved:  # (no rate holds a constant that is moved)
+                out[j] = out[j] * np.exp(sign * shift * float(rate(*params)))
         return out
 
     def inner(self, params: Sequence[float]) -> np.ndarray:
@@ -261,10 +302,23 @@ class Inside:
         """d outer / d inner at the outer constants `params`."""
         out = np.eye(len(params))
         with np.errstate(all="ignore"):
-            for j, log_at, exponent, slopes in self.moved:
-                out[j] = -params[j] * log_at * np.array([float(s) for s in slopes(*params)])
-                out[j, j] = np.exp(-log_at * float(exponent(*params)))
+            for j, shift, rate, slopes in self.moved:
+                out[j, j] *= np.exp(-shift * float(rate(*params)))
+            for j, shift, rate, slopes in self.moved:
+                for i, s in enumerate(slopes(*params)):
+                    out[j, i] -= params[j] * shift * float(s)
         return out
+
+
+def _shift(kind: str, of, cols: Sequence[np.ndarray]) -> float:
+    """The middle of an expression in the variables over the data, as it stands in an exponent: the
+    mean of the log of what is above zero (0 for anything else), or its mean."""
+    with np.errstate(all="ignore"):
+        values = np.broadcast_to(np.asarray(of(*cols), dtype=np.float64), np.shape(cols[0]))
+        if kind == "power":
+            values = np.log(values) if np.all(values > 0) else np.zeros(1)
+        out = float(np.mean(values)) if len(values) else 0.0
+    return out if math.isfinite(out) else 0.0
 
 
 def _as_float(v: float) -> Optional[float]:
@@ -291,8 +345,9 @@ def r_squared(pred: np.ndarray, y: np.ndarray) -> float:
         return float("-inf")
     ss_res = float(np.sum((y - pred) ** 2))
     ss_tot = float(np.sum((y - np.mean(y)) ** 2))
-    if ss_tot <= 1e-300:
-        return 1.0 if ss_res <= 1e-300 else 0.0
+    none = least_sum(y, np.ones(len(y)))  # what rounding alone leaves
+    if ss_tot <= none:
+        return 1.0 if ss_res <= none else 0.0
     return 1.0 - ss_res / ss_tot
 
 
@@ -302,55 +357,67 @@ def count_constants(expr: sympy.Expr) -> int:
     return len(parametrize(expr)[1])
 
 
-def _terms(expr: sympy.Expr, x: np.ndarray, x_symbol: sympy.Symbol) -> List[Tuple[sympy.Expr, np.ndarray]]:
-    """The law's top-level terms, each with the column to work it out at. Where x's zero and unit were
-    put is no matter of the law's, and it must not decide whether terms cancel: a + b x over calendar
-    years, or a log x + b with x in nanometres, is two large terms that leave a small one only
-    because of how it is written. So a polynomial part is written about the middle of the data, and
-    logarithms with x in units of its geometric mean."""
+@functools.lru_cache(maxsize=1024)
+def _terms(expr: sympy.Expr, x_symbol: sympy.Symbol, logs: bool) -> Tuple[Tuple[sympy.Expr, ...], bool]:
+    """(a law's top-level terms, whether they are written about the middle of the data). Where x's
+    zero and unit were put is no matter of the law's, and it must not decide whether terms cancel:
+    a + b*x over calendar years, or a*log(x) + b with x in nanometres, is two large terms that leave
+    a small one only because of how it is written. So logarithms are written with x in units of its
+    geometric mean (`logs`: x is above zero), and a polynomial part about x's mean, a term a power.
+    The terms are in x, in `about` (x less its mean) and in `inside` (x over its geometric mean)."""
     if x_symbol not in expr.free_symbols:
-        return [(expr, x)]
-    if expr.has(sympy.log) and np.all(x > 0):
-        middle = float(np.exp(np.mean(np.log(x))))
-        inside = sympy.Dummy("u", positive=True)
-        expr = sympy.expand_log(expr.xreplace({x_symbol: sympy.Float(middle) * inside}), force=True)
-        expr, x, x_symbol = sympy.expand_mul(expr), x / middle, inside
+        return (expr,), False
+    if logs and expr.has(sympy.log):
+        expr = sympy.expand_mul(sympy.expand_log(expr.xreplace({x_symbol: _MIDDLE * _INSIDE}), force=True))
+        expr = expr.xreplace({_INSIDE: x_symbol / _MIDDLE}) if not expr.has(sympy.log(_INSIDE)) else expr
     out, polynomial = [], sympy.Integer(0)
     for term in sympy.Add.make_args(expr):
-        if term.is_polynomial(x_symbol):
-            polynomial = polynomial + term
+        if term.is_polynomial(x_symbol, _INSIDE):
+            polynomial = polynomial + term.xreplace({_INSIDE: x_symbol / _MIDDLE})
         else:
-            out.append((term.xreplace({x_symbol: X}), x))
+            out.append(term.xreplace({_MIDDLE * _INSIDE: x_symbol}))
     if polynomial != 0:
-        middle = float(np.mean(x))
-        about = sympy.expand(polynomial.xreplace({x_symbol: X + sympy.Float(middle)}))
-        out.extend((term, x - middle) for term in sympy.Add.make_args(about))
-    return out
+        about = sympy.Poly(sympy.expand(polynomial.xreplace({x_symbol: _ABOUT + _MEAN})), _ABOUT)
+        out.extend(c * _ABOUT ** k for (k,), c in about.terms())
+    return tuple(out), True
 
 
-def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol = X) -> float:
+_INSIDE = sympy.Symbol("inside__", positive=True)
+_ABOUT = sympy.Symbol("about__")
+_MIDDLE = sympy.Symbol("middle__", positive=True)
+_MEAN = sympy.Symbol("mean__")
+
+
+def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol = X,
+                       symbols: Sequence[sympy.Symbol] = (), params: Sequence[float] = ()) -> float:
     """
     Largest top-level term magnitude relative to the signal magnitude.
 
     Well-conditioned sums have terms comparable to the signal (ratio ~ 1).
     A ratio far above one means large terms cancel to produce the fit. The terms are taken as they
     are about the data (_terms), so the ratio is the same in every unit and from every zero of x that
-    the law can be written with.
+    the law can be written with. The law's constants may stand in `expr` as numbers, or as `symbols`
+    with the values `params` (a step far from x = 0 holds an exp(k*x0) that is no number by itself).
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     signal = float(np.sqrt(np.mean(y ** 2)))
     if not np.isfinite(signal) or signal == 0:
         return float("nan")
-    worst = 0.0
+    positive = bool(np.all(x > 0))
     try:
-        terms = _terms(expr, x, x_symbol)
+        terms, _ = _terms(expr, x_symbol, positive)
     except Exception:
-        terms = [(term.xreplace({x_symbol: X}), x) for term in sympy.Add.make_args(expr)]
-    for term, column in terms:
+        terms = sympy.Add.make_args(expr)
+    middle = float(np.exp(np.mean(np.log(x)))) if positive else 1.0
+    mean = float(np.mean(x))
+    names = (x_symbol, _INSIDE, _ABOUT, _MIDDLE, _MEAN, *symbols)
+    given = (x, x / middle, x - mean, middle, mean, *params)
+    worst = 0.0
+    for term in terms:
         try:
             with np.errstate(all="ignore"):
-                vals = _real(compile_numpy((X,), term)(column), len(y))
+                vals = _real(compile_numpy(names, term)(*given), len(y))
         except Exception:
             return float("nan")
         if not np.all(np.isfinite(vals)):
@@ -414,9 +481,9 @@ def _needs_offset(expr: sympy.Expr) -> bool:
 
 
 def _substitute(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], values: Sequence[float]) -> sympy.Expr:
-    expr = param_expr.xreplace({s: sympy.Float(v) for s, v in zip(symbols, values)})
-    # Re-evaluate the tree now that constants are back in place.
-    return sympy.sympify(str(expr))
+    # (Read back from text, SymPy's exp(k*x0) for a step far from x = 0 becomes an exact integer with
+    # as many digits as its size, and never comes back.)
+    return param_expr.xreplace({s: sympy.Float(float(v)) for s, v in zip(symbols, values)})
 
 
 SPACES = ("linear", "log")
@@ -449,9 +516,10 @@ def fitted_expression(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], p
     return sympy.expand(fitted) if fitted.is_polynomial(x_symbol) else fitted
 
 
-def cancels(expression: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol = X) -> bool:
+def cancels(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float], x: np.ndarray,
+            y: np.ndarray, x_symbol: sympy.Symbol = X) -> bool:
     """Whether a fitted law owes its fit to large terms that cancel (module docstring)."""
-    ratio = cancellation_ratio(expression, x, y, x_symbol)
+    ratio = cancellation_ratio(param_expr, x, y, x_symbol, symbols, params)
     return not math.isnan(ratio) and ratio > ILL_CONDITIONED_RATIO
 
 
@@ -481,7 +549,7 @@ def _fit_parametrized(
 
     try:
         # (`bound` is a limit on the constants as they stand)
-        law = Inside(param_expr, symbols, (x_symbol,), [x], leave=() if bound is None else symbols)
+        law = Inside(param_expr, symbols, (x_symbol,), [x], leave=() if bound is None else tuple(symbols))
     except Exception as exc:  # pragma: no cover - defensive
         return RefineResult(expression=expr, message=f"could not compile: {exc}", **base)
 
@@ -513,7 +581,7 @@ def _fit_parametrized(
         res.n_constants = count_constants(expression)
         res.max_abs_parameter = float(np.max(np.abs(params))) if len(params) else float("nan")
         res.condition_number = condition_number(slopes(law.inner(params))) if len(params) else float("nan")
-        res.cancellation_ratio = cancellation_ratio(expression, x, y, x_symbol)
+        res.cancellation_ratio = cancellation_ratio(param_expr, x, y, x_symbol, symbols, params)
         at_bound = bound is not None and len(params) and res.max_abs_parameter >= bound * (1 - 1e-6)
         res.ill_conditioned = bool(
             (not math.isnan(res.cancellation_ratio) and res.cancellation_ratio > ILL_CONDITIONED_RATIO)

@@ -138,6 +138,9 @@ class Fit:
     # (exposure) per run and pooled proportion, from which the dispersion's own sampling
     # distribution is simulated in held-out tests.
     dispersion_design: Optional[Dict[str, Any]] = None
+    # Where the middle of the data was, for a law with a power or an exponential of x in it
+    # (kepler.refine.Inside): intervals() goes by it.
+    middles: Tuple[float, ...] = ()
 
     @property
     def n_constants(self) -> int:
@@ -154,7 +157,9 @@ class Fit:
 
     @property
     def equation(self) -> str:
-        return expression_to_string(self.expression)
+        """The law with its constants, in six digits, or as many as it takes for the rounding not to
+        move the curve by a hundredth of its error (far from x = 1 an exponent's sixth digit does)."""
+        return expression_to_string(self.expression, _digits(self.params, self.covariance))
 
     def value(self, name: str) -> float:
         return self.params[self.param_names.index(name)]
@@ -200,6 +205,19 @@ class Fit:
             "success": self.success,
             "message": self.message,
         })
+
+
+def _digits(params: Sequence[float], covariance: np.ndarray) -> int:
+    """Digits enough for each constant to be off by a hundredth of what the data allow it while the
+    others stay where they are: 6 to 12."""
+    cov = np.asarray(covariance, dtype=np.float64)
+    size = np.sqrt(np.maximum(np.diag(cov), 0.0)) if cov.size else np.zeros(0)
+    if not len(size) or not np.all(np.isfinite(cov)) or not np.all(size > 0):
+        return 6
+    alone = size / np.sqrt(np.maximum(np.diag(np.linalg.pinv(cov / size / size[:, None])), 1.0))
+    with np.errstate(all="ignore"):
+        wanted = np.log10(50.0 * np.abs(np.asarray(params, dtype=np.float64)) / alone) + 1.0
+    return int(np.clip(np.ceil(np.max(np.where(np.isfinite(wanted), wanted, 6.0))), 6, 12))
 
 
 def _jsonable(obj: Any) -> Any:
@@ -455,22 +473,15 @@ def fit(
             expression = fitted_expression(param_expr, symbols, params)
         except Exception:  # constants SymPy cannot put in place: the law as it stands
             pass
-        ill = ill or cancels(expression, cols[0], y_arr)
+        ill = ill or cancels(param_expr, symbols, params, cols[0], y_arr)
 
     return _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y_arr,
                              weights, space, weighted, absolute_sigma, inflate, ill, message)
 
 
-def _x_step(x: np.ndarray) -> np.ndarray:
-    """A step in x small enough for a central difference and, for x > 0, never past zero."""
-    scale = float(np.ptp(x)) or float(np.max(np.abs(x))) or 1.0
-    return 1e-6 * np.maximum(np.abs(x), 1e-3 * scale)
-
-
-def _effective_parts(value, x, y, sigma_y, sigma_x, space):
-    """(the law on the fit scale, the effective error on the fit scale) as functions of the
+def _effective_parts(law: Inside, x, y, sigma_y, sigma_x, space):
+    """(the law on the fit scale, the effective error on the fit scale) as functions of the inner
     constants: sqrt(sigma_y^2 + (f'(x) sigma_x)^2), relative in log space."""
-    h = _x_step(x)
     sy = np.broadcast_to(np.asarray(sigma_y, dtype=np.float64), x.shape).astype(np.float64)
     sx = np.broadcast_to(np.asarray(sigma_x, dtype=np.float64), x.shape).astype(np.float64)
     if not (np.all(np.isfinite(sx)) and np.all(sx >= 0)):
@@ -478,11 +489,11 @@ def _effective_parts(value, x, y, sigma_y, sigma_x, space):
 
     def parts(p):
         with np.errstate(all="ignore"):
-            f = value([x], p)
-            slope = (value([x + h], p) - value([x - h], p)) / (2.0 * h)
+            f = law.value_at([x], p)
+            across = np.where(sx > 0, law.along([x], p) * sx, 0.0)
             if space == "log":
-                return np.log(f), np.sqrt((sy / y) ** 2 + (slope / f * sx) ** 2)
-            return f, np.sqrt(sy ** 2 + (slope * sx) ** 2)
+                return np.log(f), np.hypot(sy / y, across / f)
+            return f, np.hypot(sy, across)
 
     return parts
 
@@ -492,7 +503,7 @@ def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space,
     errors on the fit scale at the solution). The errors change with the constants, so the slopes of
     the residuals are taken by differences."""
     law = Inside(param_expr, symbols, _variable_symbols(("x",)), [x])
-    parts = _effective_parts(law.value_at, x, y, sigma_y, sigma_x, space)
+    parts = _effective_parts(law, x, y, sigma_y, sigma_x, space)
     target = np.log(y) if space == "log" else y
     _, e0 = parts(law.inner(start))
 
@@ -515,12 +526,11 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
     variances (this squared) go to kepler.heldout_statistic."""
     if tuple(fit_result.variables) != ("x",):
         raise ValueError("effective_sigma is for a law of one variable")
-    value, _ = _gradient_fn(fit_result.param_expression, fit_result.param_symbols, _variable_symbols(("x",)))
     xs = np.atleast_1d(np.asarray(x, dtype=np.float64))
-    with np.errstate(all="ignore"):
-        f = value([xs], list(fit_result.params))
-    parts = _effective_parts(value, xs, f, sigma, sigma_x, fit_result.space)
-    return parts(list(fit_result.params))[1]
+    law = Inside(fit_result.param_expression, fit_result.param_symbols, _variable_symbols(("x",)), [xs])
+    inner = law.inner(fit_result.params)
+    parts = _effective_parts(law, xs, law.value(inner), sigma, sigma_x, fit_result.space)
+    return parts(inner)[1]
 
 
 def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
@@ -535,22 +545,28 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
     return [float(v) for v in law.outer(sol.params)], not sol.converged, sol.message
 
 
+OPEN = "constants not identifiable from these data"
+UNHELD = ("a constant is too large or too small to be held with its error where x is counted from: give x in "
+          "another unit, or from nearer the data")
+
+
 def _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2):
-    """(the constants' covariance for a variance s2 of the weighted residuals, whether the data leave
-    some of them open): judged and worked out with the law written about the middle of the data, so
-    that neither hangs on the unit of x, and turned back."""
+    """(the constants' covariance for a variance s2 of the weighted residuals, "" or why it cannot be
+    given (OPEN, UNHELD), the middles it was worked out about): judged and worked out with the law
+    written about the middle of the data (kepler.refine.Inside), so that neither hangs on the unit of
+    x, and turned back."""
     law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     _, slopes = on_scale(law.value, law.slopes, target, weights, space)
     inner = law.inner(params)
     cov, singular = covariance(slopes(inner), s2)
     if singular:
-        return cov, True
+        return cov, OPEN, law.shifts
     turn = law.turn(params)
     with np.errstate(all="ignore"):
         out = turn @ cov @ turn.T
-    if not np.all(np.isfinite(out)) or (s2 > 0 and np.any(np.diag(out) <= 0)):  # too large or small to hold
-        return np.full_like(out, np.inf), True
-    return out, out_of_reach(slopes, inner, np.sqrt(np.diag(cov)))
+    if not np.all(np.isfinite(out)) or (s2 > 0 and np.any(np.diag(out) <= 0)):
+        return np.full_like(out, np.inf), UNHELD, law.shifts
+    return out, OPEN if out_of_reach(slopes, inner, np.sqrt(np.diag(cov))) else "", law.shifts
 
 
 def _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y, weights,
@@ -574,7 +590,8 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
     w2 = weights ** 2
     centre = float(np.sum(w2 * target) / np.sum(w2))
     ss_tot = float(np.sum(w2 * (target - centre) ** 2))
-    r2_fit = 1.0 - rss / ss_tot if ss_tot > 1e-300 else (1.0 if rss <= 1e-300 else 0.0)
+    none = least_sum(target, weights, space)  # what rounding alone leaves
+    r2_fit = 1.0 - rss / ss_tot if ss_tot > none else (1.0 if rss <= none else 0.0)
 
     k = len(params)
     dof = n - k
@@ -582,11 +599,11 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2)
+    cov, why, middles = _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2)
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
     # Known errors: -2 ln L is the chi-square. Unknown error size, profiled out: n ln(RSS / n).
     known = weighted and absolute_sigma
-    neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
+    neg2 = rss if known else float(n * math.log(max(rss, none) / n))
     bic, aicc = information(neg2, n, k)
 
     return Fit(
@@ -594,8 +611,8 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
         param_names=tuple(str(s) for s in symbols), params=tuple(params), stderr=stderr,
         covariance=cov, n=n, rmse=float(np.sqrt(np.mean((f - y) ** 2))), r2=float(r_squared(f, y)), rss=rss,
         r2_fit=float(r2_fit), bic=bic, space=space, weighted=weighted, absolute_sigma=absolute_sigma,
-        ill_conditioned=bool(ill or singular), success=True,
-        message=message + ("; constants not identifiable from these data" if singular else ""),
+        ill_conditioned=bool(ill or why), success=True, message=message + (f"; {why}" if why else ""),
+        middles=middles,
         param_expression=param_expr, param_symbols=tuple(symbols), error_scale=float(s2),
         inflate=bool(inflate and known), neg2loglik=neg2, n_obs=n, aicc=aicc, variables=tuple(variables),
     )
@@ -688,6 +705,7 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
         param_expression=param_expr, param_symbols=tuple(symbols), error_scale=float(scale),
         inflate=bool(inflate), neg2loglik=2.0 * nll, n_obs=lik.n_obs, aicc=aicc, likelihood=lik.name,
         variables=tuple(variables), link=lik.link, nuisance=nuisance, nuisance_stderr=nuisance_stderr,
+        middles=law_inside.shifts,
     )
 
 
@@ -775,17 +793,20 @@ def _proportional(param_expr: sympy.Expr, symbol: sympy.Symbol) -> bool:
 def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, float]]:
     """Each constant's `level` confidence interval, as (low, high).
 
-    Usually value +- q stderr, with the quantile predict() uses. A constant the law is
-    proportional to (an amplitude: the a of a*x**b) in a fit on the log scale is the exception:
-    the data inform log a, not a, so its interval is a exp(+-q stderr / a), which is not
-    symmetric about a and never crosses zero. Where a is an extrapolation (the value at x = 1
-    when the data lie between 8 and 32, say) its error is large and skewed, and the symmetric
-    interval misses the true value far more often than it should."""
+    Usually value +- q stderr, with the quantile predict() uses. There are two exceptions, and both
+    are the a of a*x**b or a*exp(b*x). In a fit on the log scale of a law that is proportional to it,
+    the data inform log a, not a, so its interval is a exp(+-q stderr / a), which is not symmetric
+    about a and never crosses zero. In any other fit the data inform the term's size in the middle
+    of the data and its exponent, and a, its value where x is 1 (or 0), is the one carried there by
+    the other: the interval is all that a can be while those two are within q standard errors
+    (jointly) of their values. Where the data lie about x = 1 that is value +- q stderr; far from it
+    the symmetric interval missed the true value in up to 3 of 10 cases, by the unit of x."""
     if not 0.0 < level < 1.0:
         raise ValueError(f"level must be between 0 and 1 (got {level})")
     q = _quantile(fit_result, level)
     log_scale = _link(fit_result) == "log"
     out: Dict[str, Tuple[float, float]] = {}
+    carried = _carried(fit_result, q)
     for name, symbol, value, error in zip(fit_result.param_names, fit_result.param_symbols,
                                           fit_result.params, fit_result.stderr):
         if not (math.isfinite(value) and math.isfinite(error)):
@@ -797,7 +818,41 @@ def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, fl
             high = value * math.exp(spread) if spread < 700.0 else math.inf
             out[name] = (value * math.exp(-spread), high)
         else:
-            out[name] = (value - q * error, value + q * error)
+            out[name] = carried.get(name, (value - q * error, value + q * error))
+    return out
+
+
+def _carried(fit_result: Fit, q: float) -> Dict[str, Tuple[float, float]]:
+    """The interval of each constant that stands for a term's size far from the data (intervals)."""
+    if not fit_result.middles or not np.all(np.isfinite(fit_result.covariance)) or not math.isfinite(q):
+        return {}
+    law = Inside(fit_result.param_expression, fit_result.param_symbols, _variable_symbols(fit_result.variables),
+                 [np.ones(1)] * len(fit_result.variables), shifts=fit_result.middles)
+    params = np.array(fit_result.params)
+    inner, back = law.inner(params), np.linalg.inv(law.turn(params))
+    if not (np.all(np.isfinite(inner)) and np.all(np.isfinite(back))):
+        return {}
+    cov = back @ fit_result.covariance @ back.T
+    size = np.sqrt(np.diag(cov))
+    out = {}
+    if not np.all(size > 0):
+        return out
+    values, vectors = np.linalg.eigh(cov / size / size[:, None])
+    root = (vectors * np.sqrt(np.maximum(values, 0.0))) * size[:, None]
+    for j in sorted({j for j, _, _, _ in law.moved}):
+        # a = a' exp(-shift . rate), rates about linear in the other constants: over the ellipsoid of
+        # radius q its ends lie in the plane of a' and of that exponent.
+        lean = -sum(shift * np.array([float(s) for s in slopes(*params)]) for i, shift, _, slopes in law.moved if i == j)
+        own, other = root[j], lean @ root
+        across = other - own * float(own @ other) / float(own @ own)
+        length, along = float(np.linalg.norm(across)), float(np.linalg.norm(own))
+        turn = np.linspace(0.0, 2.0 * math.pi, 721)
+        first, second = q * np.cos(turn), q * np.sin(turn)
+        with np.errstate(all="ignore"):
+            ends = (1.0 + first * along / inner[j]) * np.exp(first * float(own @ other) / along + second * length)
+        ends = fit_result.params[j] * ends[np.isfinite(ends)]
+        if len(ends):
+            out[fit_result.param_names[j]] = (float(np.min(ends)), float(np.max(ends)))
     return out
 
 

@@ -24,7 +24,8 @@ and checked against all the others:
                       ring of n cells and on a ring of odd(n) cells, for laws that tie a lattice
                       rule to a 1D one
 
-Complexity orders the results: the number of unknowns, then their size in bits.
+Complexity orders the results: the number of unknowns, then their size in bits, with y in the unit
+that makes it the smallest whole numbers.
 """
 from __future__ import annotations
 
@@ -414,23 +415,39 @@ def find_integer_laws(n: Sequence[int], y: Sequence[int], min_confirmations: int
     was not determined from (see the module docstring)."""
     if len(n) != len(y):
         raise ValueError(f"n has {len(n)} values but y has {len(y)}")
-    points = sorted((int(a), Fraction(b)) for a, b in zip(n, y))
+    if any(int(a) != a for a in n):
+        raise ValueError("each n must be a whole number (give sizes in a unit that makes them so)")
+    # (a decimal as it is written: 0.041 is 41/1000, and not the binary fraction nearest to it)
+    points = sorted((int(a), Fraction(repr(float(b))) if isinstance(b, float) else Fraction(b))
+                    for a, b in zip(n, y))
     if len({a for a, _ in points}) != len(points):
         raise ValueError("each n must appear once (an exact law has one value per n)")
-    found: List[IntegerLaw] = []
-    for search in (_polynomials, _residues, _gcd_lcm, _exponentials, _recurrences, _periodic, _number_theory):
-        found.extend(law for law in search(points) if law.confirmed_by >= min_confirmations)
+    # How simple a law is must not depend on the unit of y, and the size of its numbers does (1000 of
+    # a period in milliseconds is no simpler than 1 s): it is taken with y over its content, the
+    # largest number that goes into every y a whole number of times.
+    content = Fraction(math.gcd(*(v.numerator for _, v in points)), math.lcm(*(v.denominator for _, v in points)))
+    plain = [(a, v / (content or 1)) for a, v in points]
     # Every law here reproduces the data; two that also agree on the next 24 n are one hypothesis
-    # (lcm(n, 2)/2 is n/gcd(n, 2)): keep the simpler. Ones that disagree there are rivals.
+    # (lcm(n, 2)/2 is n/gcd(n, 2)). Ones that disagree there are rivals.
     beyond = range(points[-1][0] + 1, points[-1][0] + 25)
-    unique: Dict[Any, IntegerLaw] = {}
-    for law in sorted(found, key=lambda law: law.complexity):
-        try:
-            key = tuple(law(m) for m in beyond)
-        except (ZeroDivisionError, TypeError, KeyError):
-            key = law.expression
-        unique.setdefault(key, law)
-    return list(unique.values())[:max_results]
+    spellings: Dict[Any, List[Tuple[Tuple[int, float], IntegerLaw]]] = {}
+    for search in (_polynomials, _residues, _gcd_lcm, _exponentials, _recurrences, _periodic, _number_theory):
+        for law, simple in zip(search(points), search(plain), strict=True):
+            if law.confirmed_by < min_confirmations:
+                continue
+            try:
+                key = tuple(law(m) for m in beyond)
+            except (ZeroDivisionError, TypeError, KeyError):
+                key = law.expression
+            spellings.setdefault(key, []).append((simple.complexity, law))
+    laws = []
+    for ways in spellings.values():
+        unknowns, bits = min(complexity for complexity, _ in ways)
+        # of the ways to write one law, the one that reads the simplest in the unit given
+        law = min((law for _, law in ways if law.unknowns == unknowns), key=lambda law: law.bits)
+        law.bits = bits
+        laws.append(law)
+    return sorted(laws, key=lambda law: law.complexity)[:max_results]
 
 
 def disagreement(laws: Sequence[IntegerLaw], start: int, stop: Optional[int] = None) -> Optional[int]:

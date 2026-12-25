@@ -79,8 +79,12 @@ each other where they were measured?". `anchor="centre"` takes x0 at the middle 
 settings (anchor_point); a number takes it there. A law is anchored through whichever constant
 scales it (a in a x^b) or shifts it (b in a x + b); a law with neither is left as it is. A power
 of x inside it is written about x0 as well: in c + a x^b, c is then the level at x0 and a the size
-of the power there. compare_sharing_runs asks at the middle unless told otherwise: whether two
-curves meet at x = 1 is another question in metres than in kilometres.
+of the power there.
+
+`anchor="unit"` does the second alone: x is counted in units of the middle setting. Whether two
+curves meet at x = 1 is another question in metres than in kilometres, and compare_sharing_runs
+does not ask it unless told to (`anchor=None`); the constants that x's unit has no part in (the
+plateau of a logistic, the value at x = 0 of an exponential) are left alone.
 
 What this does not handle. Robust summaries; counts and successes (kepler.fit_groups takes
 their likelihoods, with no dispersion from runs); groups whose runs are not independent of each
@@ -292,53 +296,77 @@ def _powers_about(expr: sympy.Expr, symbols: Sequence[sympy.Symbol], at: sympy.S
     return expr, moved
 
 
-def anchored_law(law: Union[str, Law], x0: float) -> Tuple[Law, Optional[dict]]:
-    """(`law` written about x0, what was done): the same law with the constant that scales or
-    shifts it replaced by the law's value at x0, under the same name, and any power of x in it
-    written about x0. {"x": x0, "constant": its name, "kind": "scale" or "offset"}; (the law itself,
-    None) when it has no such constant or is not a law of x alone."""
+def anchored_law(law: Union[str, Law], x0: float, level: bool = True) -> Tuple[Law, Optional[dict]]:
+    """(`law` written about x0, what was done): the same law with x counted in units of x0, so that the
+    a of a*x**b is that term's size at x0 and the b of a*log(x) + b the law's value there; and, with
+    `level`, with the constant that scales or shifts the law replaced by its value at x0, under the
+    same name. {"x": x0, "constant": the name of that constant (or of the first whose meaning
+    changed), "kind": "scale", "offset" or "unit"}; (the law itself, None) when there is nothing to
+    write otherwise, or it is not a law of x alone."""
     law = law if isinstance(law, Law) else get_law(law)
     if law.variables != ("x",):
         return law, None
     expr, symbols = law.parametrized()
-    found = _anchor_constant(expr, symbols)
-    if found is None:
-        return law, None
-    i, kind = found
-    symbol, at = symbols[i], sympy.Symbol("x0__", positive=True if x0 > 0 else None)
+    at = sympy.Symbol("x0__", positive=True if x0 > 0 else None)
     about, moved = _powers_about(expr, symbols, at)
-    if kind == "scale":
-        unit = about.subs(symbol, 1)
-        written = symbol * unit / unit.subs(X, at)
-    else:
-        rest = about.subs(symbol, 0)
-        written = symbol + rest - rest.subs(X, at)
+    found = _anchor_constant(expr, symbols) if level else _log_level(about, symbols)
+    if found is None and not moved:
+        return law, None
+    written, i, kind = about, None, "unit"
+    if found is not None:
+        i, kind = found[0], found[1] if level else "unit"
+        symbol = symbols[i]
+        if found[1] == "scale":
+            unit = about.subs(symbol, 1)
+            written = symbol * unit / unit.subs(X, at)
+        else:
+            rest = about.subs(symbol, 0)
+            written = symbol + rest - (rest.subs(X, at) if level else rest.coeff(sympy.log(X)) * sympy.log(at))
     value = sympy.lambdify([X, *symbols], expr, "numpy")
-    exponents = {symbols.index(s): sympy.lambdify([*symbols], e, "numpy") for s, e in moved.items() if s != symbol}
+    exponents = {symbols.index(s): sympy.lambdify([*symbols], e, "numpy") for s, e in moved.items()}
+    slope = sympy.lambdify([*symbols], sympy.expand(about).coeff(sympy.log(X)), "numpy")
 
     def guess(x, y, base=law.guess, i=i, value=value, at=float(x0)):
         values = [float(v) for v in base(x, y)]
         with np.errstate(all="ignore"):
             there = {j: float(values[j] * np.float64(at) ** e(*values)) for j, e in exponents.items()}
-            there[i] = float(value(at, *values))
+            if i is not None:
+                there[i] = float(value(at, *values) if level else values[i] + slope(*values) * math.log(at))
         for j, v in there.items():
             values[j] = v if math.isfinite(v) else values[j]
         return values
 
+    name = law.params[i if i is not None else min(exponents)]
     formula = str(written).replace("x0__", f"({float(x0)!r})")
-    described = f"{law.description}, written about x = {float(x0):g} ({law.params[i]} is its value there)"
+    what = "its value there" if kind != "unit" else "counted from there"
+    described = f"{law.description}, written about x = {float(x0):g} ({name} is {what})"
     return (dataclasses.replace(law, formula=formula, guess=guess, description=described),
-            {"x": float(x0), "constant": law.params[i], "kind": kind})
+            {"x": float(x0), "constant": name, "kind": kind})
+
+
+def _log_level(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optional[Tuple[int, str]]:
+    """Which constant takes up a*log(x0) when log(x) is counted from x0: the one added to the law, when
+    the law has log(x) in it once, times something free of x."""
+    whole = sympy.expand(expr)
+    slope = whole.coeff(sympy.log(X))
+    if slope == 0 or X in slope.free_symbols or (whole - slope * sympy.log(X)).has(sympy.log(X)):
+        return None
+    for i, symbol in enumerate(symbols):
+        if sympy.diff(whole, symbol) == 1:
+            return i, "offset"
+    return None
 
 
 def _resolve(skeleton: Union[str, Law], runs: Mapping[str, Runs], anchor) -> Tuple[Law, Optional[dict]]:
     law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
     if anchor is None:
         return law, None
+    if isinstance(anchor, str) and anchor not in ("centre", "unit"):
+        raise ValueError(f"anchor is None, \"unit\", \"centre\" or a value of x (got {anchor!r})")
     x0 = anchor_point(runs) if isinstance(anchor, str) else float(anchor)
-    if isinstance(anchor, str) and anchor != "centre":
-        raise ValueError(f"anchor is None, \"centre\" or a value of x (got {anchor!r})")
-    return anchored_law(law, x0)
+    if anchor == "unit" and x0 <= 0:  # no law with a power or a logarithm of x goes there
+        return law, None
+    return anchored_law(law, x0, level=anchor != "unit")
 
 
 # =============================================================================
@@ -486,17 +514,18 @@ def _tie_test(free: GroupFit, tied: GroupFit, q: int, simulations: int) -> Tuple
 
 def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
                          patterns: Optional[Sequence[Sequence[str]]] = None, *, scatter: str = "pooled",
-                         anchor: Union[None, str, float] = "centre",
+                         anchor: Union[None, str, float] = "unit",
                          occam_window: float = OCCAM_WINDOW, simulations: int = 4000,
                          max_nfev: int = 2000) -> Sharing:
     """Every sharing pattern of `skeleton` across the groups (each subset of its constants,
     unless `patterns` names some), fitted to the runs with the same errors, and which the data
     support (module docstring): a kepler.Sharing. Each entry's `p_value` is the test of its
     ties against sharing nothing, `lr_stat` that test's statistic times the number of constants
-    tied away (as a chi-square would read), and `fit` the GroupFit. The groups' level is compared
-    at the middle of the settings (`anchor="centre"`), at another value of x, or (None) at the law's
-    own origin, which for a power law is wherever x's unit puts 1; each fit's
-    `dispersion_design["anchor"]` says which constant that is."""
+    tied away (as a chi-square would read), and `fit` the GroupFit. x is counted in units of the
+    middle setting (`anchor="unit"`), so that whether groups share a power law's amplitude is asked
+    there; `anchor="centre"`, or a value of x, compares the level of any law there; None asks at the
+    law's own origin, which for a power law is wherever x's unit puts 1. Each fit's
+    `dispersion_design["anchor"]` says what was done."""
     law, anchored = _resolve(skeleton, runs, anchor)
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]

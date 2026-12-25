@@ -51,6 +51,13 @@ def _xlog(mu: np.ndarray, eps: float = _EPS) -> Tuple[np.ndarray, np.ndarray]:
     return value, slope
 
 
+def _below(m: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """(what a value below zero costs, its slope). Where nothing was counted ln m has no weight, and
+    without this a rate below zero would be the better the further below it lies."""
+    under = np.minimum(m, 0.0) / _EPS
+    return under * under * _EPS / 2.0, under
+
+
 def _xlogy(k: np.ndarray, p: np.ndarray) -> np.ndarray:
     """k ln p with 0 ln 0 = 0."""
     with np.errstate(all="ignore"):
@@ -150,14 +157,18 @@ class Binomial(Likelihood):
         return self.k / self.n
 
     def nll(self, mu, extra=()):
-        lp, _ = _xlog(mu)
-        lq, _ = _xlog(1.0 - np.asarray(mu, dtype=np.float64))
-        return float(-np.sum(self.k * lp + (self.n - self.k) * lq))
+        p = np.asarray(mu, dtype=np.float64)
+        lp, _ = _xlog(p)
+        lq, _ = _xlog(1.0 - p)
+        outside = self.n * (_below(p)[0] + _below(1.0 - p)[0])
+        return float(-np.sum(self.k * lp + (self.n - self.k) * lq) + np.sum(outside))
 
     def gradient(self, mu, extra=()):
-        _, dp = _xlog(mu)
-        _, dq = _xlog(1.0 - np.asarray(mu, dtype=np.float64))
-        return -(self.k * dp - (self.n - self.k) * dq), np.zeros(0)
+        p = np.asarray(mu, dtype=np.float64)
+        _, dp = _xlog(p)
+        _, dq = _xlog(1.0 - p)
+        outside = self.n * (_below(p)[1] - _below(1.0 - p)[1])
+        return -(self.k * dp - (self.n - self.k) * dq) + outside, np.zeros(0)
 
     def fisher(self, mu):
         p = np.clip(np.asarray(mu, dtype=np.float64), 1e-9, 1.0 - 1e-9)
@@ -203,15 +214,16 @@ class Poisson(Likelihood):
     def nll(self, mu, extra=()):
         m = np.asarray(mu, dtype=np.float64) * self.e
         lm, _ = _xlog(m)
-        return float(np.sum(m - self.c * lm))
+        return float(np.sum(m - self.c * lm + _below(m)[0]))
 
     def gradient(self, mu, extra=()):
         m = np.asarray(mu, dtype=np.float64) * self.e
         _, dm = _xlog(m)
-        return (1.0 - self.c * dm) * self.e, np.zeros(0)
+        return (1.0 - self.c * dm + _below(m)[1]) * self.e, np.zeros(0)
 
     def fisher(self, mu):
-        return self.e / np.maximum(np.asarray(mu, dtype=np.float64), 1e-300)
+        # (by the expected count, which has no unit)
+        return self.e ** 2 / np.maximum(np.asarray(mu, dtype=np.float64) * self.e, _EPS)
 
     def saturated(self):
         return float(np.sum(self.c - _xlogy(self.c, self.c)))

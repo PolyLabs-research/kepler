@@ -135,7 +135,7 @@ def _guess_exponential(x, y, area: bool = False):
 def _guess_logistic(x, y):
     order = np.argsort(x)
     xs, ys = x[order], y[order]
-    c = float(np.max(ys)) if np.max(ys) > 0 else float(np.min(ys))
+    c = float(ys[np.argmax(np.abs(ys))])  # the largest, with its sign
     span = float(np.ptp(xs)) or float(np.max(np.abs(xs))) or 1.0
     trend = np.sign(np.corrcoef(xs, ys)[0, 1]) if np.ptp(xs) > 0 and np.ptp(ys) > 0 else 1.0
     k = (trend or 1.0) * (1.0 if c >= 0 else -1.0) * 4.0 / span
@@ -199,30 +199,28 @@ def _guess_window(x, y):
     return [k, x1, k, x2]
 
 
+_SHARPENING = np.geomspace(0.1, 3.0, 14)
+
+
 def _guess_fss_logistic(v, y):
-    """Per size, where the probability crosses 1/2; then rho*(L) = r + a L^-1 through them."""
+    """ln(p/(1-p)) = w L^s (rho - r - a/L) is a sum of three columns once s is chosen: least squares
+    of the logits, each weighed by p(1-p), for each s, and the s whose curve is the likeliest."""
     rho, L = np.asarray(v["rho"], dtype=float), np.asarray(v["L"], dtype=float)
-    sizes = np.unique(L)
-    centres, slopes = [], []
-    for size in sizes:
-        m = L == size
-        found = _crossings(rho[m], y[m], 0.5)
-        if found:
-            centres.append((size, found[0]))
-        span = float(np.ptp(rho[m])) or 1.0
-        slopes.append(8.0 / span)
-    trend = np.sign(np.corrcoef(rho, y)[0, 1]) if np.ptp(y) > 0 and np.ptp(rho) > 0 else 1.0
-    if len(centres) >= 2:
-        sz = np.array([c[0] for c in centres])
-        cx = np.array([c[1] for c in centres])
-        design = np.column_stack([np.ones_like(sz), 1.0 / sz])
-        (r, a), *_ = np.linalg.lstsq(design, cx, rcond=None)
-    else:  # a drift of a hundredth of the densities' range at the middle size
-        r = centres[0][1] if centres else float(np.median(rho))
-        a = 0.01 * (float(np.ptp(rho)) or float(np.max(np.abs(rho))) or 1.0) * float(np.median(L))
-    s = 0.5
-    w = (trend or 1.0) * float(np.median(slopes)) / float(np.max(L)) ** s
-    return [r, a, 1.0, w, s]
+    span, centre, middle = float(np.ptp(rho)) or 1.0, float(np.mean(rho)), float(np.exp(np.mean(np.log(L))))
+    x, size = (rho - centre) / span, L / middle
+    p = np.clip(y, 0.01, 0.99)
+    logit, weight = np.log(p / (1.0 - p)), np.sqrt(p * (1.0 - p))
+    best = None
+    for s in _SHARPENING:
+        columns = np.column_stack([x, np.ones_like(x), 1.0 / size]) * (size ** s)[:, None]
+        sol, *_ = np.linalg.lstsq(columns * weight[:, None], logit * weight, rcond=None)
+        q = np.clip(1.0 / (1.0 + np.exp(np.clip(-columns @ sol, -_LARGEST, _LARGEST))), 1e-3, 1.0 - 1e-3)
+        unlikely = -float(np.sum(y * np.log(q) + (1.0 - y) * np.log(1.0 - q)))
+        if best is None or unlikely < best[0]:
+            best = (unlikely, s, sol)
+    _, s, (w, level, drift) = best
+    w = float(w) or 1.0
+    return [centre - span * level / w, -span * drift / w * middle, 1.0, w / span * middle ** -s, s]
 
 
 def _decay_guess(x, y, level: float):

@@ -14,6 +14,7 @@ import sympy
 from expression import (
     ExpressionParseError,
     X,
+    curve_to_string,
     expression_to_string,
     format_ar_equation,
     format_ode_equation,
@@ -173,6 +174,20 @@ def test_inverse_and_readable_inverse_agree():
     assert np.allclose(exact, expected)
     assert np.allclose(_eval(readable, x), expected, rtol=1e-6)
     assert "(x - 2000)" in expression_to_string(norm.readable_inverse(g))
+
+
+def test_what_is_printed_follows_the_curve():
+    """A parabola over calendar years, written about the year 0, needs more than six digits."""
+    years = np.linspace(1990, 2020, 31)
+    curve = 3.0 + 0.7137 * (years - 2004.3) - 0.03172 * (years - 2004.3) ** 2
+    norm = fit_normalization(years, curve, "polynomials", "algebraic")
+    xn, yn = norm.transform(years, curve)
+    g = sum((sympy.Float(c) * X ** i for i, c in enumerate(np.polyfit(xn, yn, 2)[::-1])), sympy.Integer(0))
+    readable = norm.readable_inverse(g)
+    six, enough = (_eval(sympy.sympify(s), years) for s in (expression_to_string(readable), curve_to_string(readable, years)))
+    assert np.max(np.abs(six - curve)) > 0.02 * np.ptp(curve)
+    assert np.max(np.abs(enough - curve)) < 2e-4 * np.ptp(curve)
+    assert curve_to_string(sympy.Float(1.23456789) * X, np.arange(10.0)) == "1.23457*x"  # no more than it takes
 
 
 def test_ode_normalisation_inverse_and_disabled_identity():

@@ -447,6 +447,29 @@ def expression_to_string(expr: sympy.Expr, digits: int = 6) -> str:
     return str(round_floats(expr, digits))
 
 
+def curve_to_string(expr: sympy.Expr, x: np.ndarray, x_symbol: sympy.Symbol = X, share: float = 1e-4) -> str:
+    """expression_to_string() in six digits, or in as many as it takes for what is written to follow
+    the curve at `x` within `share` of its range: a parabola over calendar years, written about the
+    year 0, needs ten."""
+    x = np.asarray(x, dtype=np.float64)
+
+    def curve(e: sympy.Expr) -> np.ndarray:
+        with np.errstate(all="ignore"):
+            return np.broadcast_to(np.asarray(sympy.lambdify(x_symbol, e, modules="numpy")(x), dtype=np.float64), x.shape)
+
+    text = expression_to_string(expr)
+    try:
+        exact = curve(sympy.sympify(str(expr), locals={str(x_symbol): x_symbol}))
+        allowed = share * float(np.ptp(exact)) or share * float(np.max(np.abs(exact)))
+        for digits in range(6, 16):
+            text = expression_to_string(expr, digits)
+            if np.all(np.abs(curve(sympy.sympify(text, locals={str(x_symbol): x_symbol})) - exact) <= allowed):
+                break
+    except (TypeError, ValueError, NameError, sympy.SympifyError):
+        pass  # not something that can be read back and evaluated: six digits
+    return text
+
+
 def _fmt(value: float, digits: int = 6) -> str:
     return f"{value:.{digits}g}"
 

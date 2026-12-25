@@ -290,6 +290,10 @@ def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
         # dispersion, so that it can be recomputed for any dispersion (covariance_parts).
         _, link, g = _on_link(result, [tallies.x])
         M = tallies.size * np.exp(link)
+        if not (np.all(np.isfinite(g)) and np.all(np.isfinite(link))):  # a straight line through empty settings
+            why = "the law gives a rate of nothing, or less, at some of the settings"
+            return dataclasses.replace(result, ill_conditioned=True, message=f"{result.message}; {why}",
+                                       noise_variance=phi, error_dof=float(tallies.dof), noise_unit="dispersion")
         D = np.maximum(phi + psi * tallies.mean_run, FLOOR)
         influence = _influence(g, M) / np.sqrt(M)[:, None]
         covariance = (influence * D[:, None]).T @ influence
@@ -438,6 +442,13 @@ def _combined_function(design: dict, new: Tallies):
     return float(phi[0]), float(psi[0])
 
 
+def _seed(new: Tallies) -> np.random.Generator:
+    """A generator fixed by the new settings' counts and runs, which have no unit: a test gives the
+    same p twice, and the same p for rates a second and rates a year."""
+    told = np.concatenate([new.total, new.runs.astype(np.float64)])
+    return np.random.default_rng(np.frombuffer(told.tobytes(), dtype=np.uint32))
+
+
 def _pearson_of(draws: np.ndarray, each: float):
     """(dispersion estimate, mean count per run, degrees of freedom) of simulated counts, one
     row per simulation: a setting whose runs are all zero says nothing (0 degrees of freedom)."""
@@ -487,8 +498,7 @@ def _bootstrap_p(new: Tallies, centre, parts, mu, d2, design, phi_c, psi_c, simu
     is computed. Fitting the law again matters: counts that scatter far more than a Poisson's
     are skewed, and runs that happen to lie low give both low predictions and a low
     dispersion, which a prediction error drawn on its own would miss."""
-    seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
-    rng = np.random.default_rng(seed)
+    rng = _seed(new)
     runs_f, each_f, prop_f, _, _, _ = _design_arrays(design)
     k, columns = len(runs_f), new.settings
     size_f = runs_f * each_f
@@ -626,8 +636,7 @@ def _simulated_p(new: Tallies, centre, cov_link, mu, total, d2, phi, dof, simula
     distribution when it was estimated, and each setting's runs drawn about them (binomial or
     Poisson, beta-binomial or negative binomial with phi > 1). The normal approximation fails
     where few events are expected, as at a probability near 0 or 1 (benchmark/tallies.py)."""
-    seed = np.frombuffer(np.concatenate([centre, new.total, new.size]).tobytes(), dtype=np.uint32)
-    rng = np.random.default_rng(seed)
+    rng = _seed(new)
     vals, vecs = np.linalg.eigh((cov_link + cov_link.T) / 2.0)
     root = vecs * np.sqrt(np.clip(vals, 0.0, None))
     phis, scale = _dispersion_draws(new.kind, design, phi, dof, simulations, rng,

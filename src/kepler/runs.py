@@ -144,8 +144,8 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import (Fit, Skeleton, _errors, _influence, _least_squares, _on_link, _with_values, fit,
-                            information, predict_covariance)
+from kepler.fitting import (Fit, Skeleton, _errors, _influence, _least_squares, _on_link, fit, information,
+                            predict_covariance)
 from kepler.refine import cancels
 
 SPACES = ("linear", "log")
@@ -434,7 +434,7 @@ def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional
         r = z - m[index]
         s_new = s if scale is not None else float(np.sqrt(np.sum(np.minimum(r * r, (c * s) ** 2))
                                                          / (dof * beta)))
-        w = np.minimum(1.0, c * s_new / np.maximum(np.abs(r), 1e-300))
+        w = c * s_new / np.maximum(np.abs(r), c * s_new)
         m_new = np.bincount(index, weights=w * z, minlength=k) / np.bincount(index, weights=w, minlength=k)
         done = (np.max(np.abs(m_new - m)) <= tol * s_new) and abs(s_new - s) <= tol * s
         m, s = m_new, s_new
@@ -715,12 +715,11 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screen
         params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
                                         runs.y, weights, runs.space, result.params, max_nfev)
 
-        _, singular = _errors(result.param_expression, result.param_symbols, result.variables, [runs.x], params,
-                              runs.centre, weights, runs.space, 1.0)
-        law = _with_values(result.param_expression, result.param_symbols, params)
-        cancel = screened and cancels(law, runs.x, runs.y)
+        _, why, _ = _errors(result.param_expression, result.param_symbols, result.variables, [runs.x], params,
+                            runs.centre, weights, runs.space, 1.0)
+        cancel = screened and cancels(result.param_expression, result.param_symbols, params, runs.x, runs.y)
         f = dataclasses.replace(result, params=tuple(params))
-        tried.append((f.params, squares(f), not (ill or singular or cancel)))
+        tried.append((f.params, squares(f), not (ill or why or cancel)))
     return tried
 
 
