@@ -740,8 +740,8 @@ taken at the law's own fitted values, which held the truth 95% of the time in th
 constants that make that sum least, found from the reported ones. By that change alone (2b68584) the
 reported constants, their errors, the held-out test, lack of fit and the tests of ties are what they
 were to the last bit, on 1,200 fits of eight laws to 150 random data sets and 320 grouped fits, and
-on 583 more by a reviewer. (The mends below move them: in the last digits everywhere, and by more
-where a law's constants are barely determined.) So the registered runs above on held-out tests,
+on 583 more by a reviewer. (The mend of the errors, below, moves those in their last digits, and by
+more where a law's constants are barely determined.) So the registered runs above on held-out tests,
 intervals and ties still say what they said. What can move is what BIC chooses: the pattern named by
 `compare_sharing_runs(..., scatter="varying")`, and with it a verdict that rests on BIC, so
 `groups.py` is to be run again (salt 55, against its own marks).
@@ -758,7 +758,7 @@ scatter, 3 and 5 runs a setting: 40%, 87%, 14%, 50% of the time, against 65%, 93
 reported constants; 200 questions each).
 
 **Two looks**, 200 questions per cell: salt 71 (Kepler 3dbd6dc, `results/scoring-look.md`), and after
-a second review salt 73 (ee49cf1, `results/scoring-look2.md`), which has the new situations. How often
+a second review salt 73 (@@LOOK2@@, `results/scoring-look2.md`), which has the new situations. How often
 the true law is ten BIC points behind one that contains it, scored at the reported constants / at
 its best (the second look; the first says the same):
 
@@ -807,23 +807,36 @@ its best (the second look; the first says the same):
 
 The marks for a registered run were written after the second look (`marks.toml` [scoring]).
 
-### Faults found on the way, mended
+### Faults found on the way
 
-- **Constants of very different sizes.** The errors that come from runs invert the law's gradient
-  squared, and with an amplitude of 3e-8 or less beside an exponent, or of 1e9 (1e6 on the linear
-  scale), the inverse dropped the smaller direction. The exponent's error came out as 1e-17 or a tenth
-  of itself, unflagged, and a true power law (a x^1.5, noise of 2% to 13% of the value, 7 settings of 5
-  runs) failed its held-out test at the 1% level in 42 to 51 of 60 cases; now in 0 or 1.
-- **Fits in large and small units.** From about 1e9 up a straight line in log space came back at its
-  starting guess, marked as a success, and at 1e-9 and below at some wrong place: of 40 true lines the
-  slope's 95% interval held 27 at 1e10, against 39 in the unit 1. Such fits are now finished with
-  exact slopes, and a power law is no longer refused, nor its errors infinite, for the size of its
-  constants alone. Constants, errors, scores and flags are the same in every unit tried, 1e-19 to
-  1e15.
+Two are mended:
+
+- **Errors of constants of very different sizes.** The errors that come from runs invert the law's
+  gradient squared, and with an amplitude of 3e-8 or less beside an exponent, or of 1e9 (1e6 on the
+  linear scale), the inverse dropped the smaller direction. The exponent's error came out as 1e-17 or
+  a tenth of itself, unflagged, and a true power law (a x^1.5, noise of 2% to 13% of the value, 7
+  settings of 5 runs) failed its held-out test at the 1% level in 42 to 51 of 60 cases; now in 0 or 1.
 - **Runs that repeat exactly.** Three runs of 0.1 have a mean of 0.10000000000000002, and the
   difference was taken for scatter: on the linear scale an exactly right law failed lack of fit and
-  its held-out test at p below 1e-8.
+  its held-out test at p below 1e-8. Runs within 64 units in the last place of each other (a part in
+  1e14) now have no scatter. A first limit of a part in 1e12 took a frequency read to 3e-13 for exact
+  and rejected a true line in 29 of 60 cases; a limit of 4 units rejected one whose runs differed only
+  in the order of a sum.
 
-None of the registered runs above on single laws is touched by these: `scatter.py` and `medians.py`
-give the same numbers with the published code and this branch, in all 31 cells (salt 4100, 60
-questions each).
+None of the registered runs above on single laws is touched: `scatter.py` and `medians.py` give the
+same numbers with the published code and this branch, in all 31 cells (salt 4100, 60 questions
+each).
+
+One is not: **a fit in large or small units may stop early.** Kepler's refinement takes slopes by
+differences over a step that is fixed for constants below 1, and stops when the gradient is below a
+fixed size. From about 1e9 up a straight line in log space comes back at its starting guess, marked
+as a success: of 40 true lines the slope's 95% interval held 27 at 1e10, against 39 in the unit 1.
+The score of a fit with varying scatter is right there now, and its reported constants are not. On
+the real data above, the shifted power law of Jupiter's irregular moons does not converge with
+distances in kilometres and is refused; in units of 10 million km it converges and stands 66 BIC
+points ahead of the plain power law, as it does in a fit made without Kepler. A mend was tried
+(finishing such fits with exact slopes, and judging with the gradient's columns at one size whether
+constants can be told apart) and taken out: a third review found it accepting laws that are rightly
+refused, relaxation laws over calendar years 38 times in 280 random data sets among them. It needs
+one rule for every unit, and every run above made again. Until then, give Kepler x and y in units that keep the constants
+between about 1e-6 and 1e6.

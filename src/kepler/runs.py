@@ -149,7 +149,7 @@ from kepler.refine import BETTERING, ILL_CONDITIONED_RATIO, cancellation_ratio
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
 MEDIAN_MIN_RUNS = 10  # fewer runs say too little about their median's error
-ALIKE = 4  # runs within so many units in the last place of each other repeat exactly
+ALIKE = 64  # runs within so many units in the last place of each other repeat exactly
 
 
 def maritz_jarrett(values: Sequence[float]) -> float:
@@ -450,10 +450,12 @@ def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional
 
 
 def _rounding(size: np.ndarray, space: str) -> np.ndarray:
-    """How far apart runs of this size may be and still be the same number, rounded: three runs of
-    0.1 have a mean of 0.10000000000000002, and what that leaves is no scatter."""
+    """How far apart the runs of a setting may be and still be one number, rounded: a part in 1e14 of
+    the setting's own size, or of the settings' middle one where that is larger. Three runs of 0.1
+    have a mean of 0.10000000000000002; a sum of twenty terms taken in another order differs by
+    some units in the last place; and what either leaves is no scatter."""
     size = np.asarray(size, dtype=np.float64)
-    return ALIKE * np.spacing(np.maximum(size, 1.0) if space == "log" else size)
+    return ALIKE * np.spacing(np.maximum(size, 1.0 if space == "log" else np.median(size)))
 
 
 def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, robust: bool = False,

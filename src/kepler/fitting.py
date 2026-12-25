@@ -66,15 +66,12 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
-    BETTERING,
-    ILL_CONDITIONED_RATIO,
     NOT_CONVERGED,
     TOLERANCES,
     RefineResult,
     _check_space,
     _point_weights,
     bounded,
-    cancellation_ratio,
     clip_limit,
     compile_numpy,
     parametrize,
@@ -322,30 +319,19 @@ def _gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variab
     return value, grad
 
 
-# How large the condition number of a law's gradient may be, its columns brought to one size, for its
-# constants to be told apart: 3 to 60 for the laws of the benchmark, 650 for growth over the
-# calendar years 2000 to 2020, and about a million for a law that explains one setting by a term
-# like 1e17 x^-28.
-TOLD_APART = 1e4
-
-
 def _covariance(jac: np.ndarray, s2: float) -> Tuple[np.ndarray, bool]:
-    """s2 (J^T J)^-1 by SVD, as curve_fit does; (inf matrix, True) when J is rank-deficient, and
-    not only because its columns are of very different sizes."""
+    """s2 (J^T J)^-1 by SVD, as curve_fit does; (inf matrix, True) when J is rank-deficient."""
     k = jac.shape[1]
     if k == 0:
         return np.zeros((0, 0)), False
     if not np.all(np.isfinite(jac)) or not math.isfinite(s2):
         return np.full((k, k), np.inf), True
-    size = np.ones(k)
-    for least in (np.finfo(float).eps * max(jac.shape), 1.0 / TOLD_APART):  # as it is, then at one size
-        _, s, vt = np.linalg.svd(jac / size, full_matrices=False)
-        if len(s) == k and not np.any(s <= least * s[0]):
-            return (vt.T / s ** 2) @ vt / size / size[:, None] * s2, False
-        size = np.max(np.abs(jac), axis=0)
-        if not np.all(size > 0):
-            break
-    return np.full((k, k), np.inf), True
+    _, s, vt = np.linalg.svd(jac, full_matrices=False)
+    threshold = np.finfo(float).eps * max(jac.shape) * (s[0] if len(s) else 0.0)
+    if len(s) < k or np.any(s <= threshold):
+        return np.full((k, k), np.inf), True
+    cov = (vt.T / s ** 2) @ vt
+    return cov * s2, False
 
 
 def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
@@ -537,9 +523,6 @@ def fit(
         if param_expr is None or len(params) != len(symbols):
             return _failed(name, formula, n, space, weighted, absolute_sigma, res.message or "fit failed")
         expression, ill, message = res.expression, bool(res.ill_conditioned), res.message
-        if _out_of_the_ordinary(params, y_arr):
-            params, expression, ill, message = _bettered(param_expr, symbols, params, expression, ill, message, cols,
-                                                         y_arr, weights, space, max_nfev)
     else:
         params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space,
                                               start, max_nfev)
@@ -547,49 +530,6 @@ def fit(
 
     return _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y_arr,
                              weights, space, weighted, absolute_sigma, inflate, ill, message)
-
-
-ORDINARY = (1e-4, 1e4)
-
-
-def _out_of_the_ordinary(params: Sequence[float], y: np.ndarray) -> bool:
-    """Whether a constant or y itself is far from 1 in size: Kepler's refinement then cannot be
-    trusted to have converged. Its slopes are differences over a step that is fixed for constants
-    below 1 (1.5e-8, more than a constant of 1e-9), and it stops when the gradient is below 1e-8,
-    which with y of 1e10 it is from the start."""
-    sizes = np.abs(np.array([*params, float(np.median(np.abs(y)))], dtype=np.float64))
-    sizes = sizes[sizes > 0]
-    return bool(np.any(sizes < ORDINARY[0]) or np.any(sizes > ORDINARY[1]))
-
-
-def _bettered(param_expr, symbols, params, expression, ill, message, cols, y, weights, space, max_nfev):
-    """A refined fit finished with exact slopes, where that fits better: (constants, expression,
-    ill-conditioned, message), judged ill-conditioned anew. Sound constants are not given up for
-    a tenth or less of the sum of squares: along a flat valley that buys only terms that cancel."""
-    start = list(params)
-    again, stuck, note = _least_squares(param_expr, symbols, ("x",), cols, y, weights, space, start, max_nfev,
-                                        BETTERING)
-    value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(("x",)))
-    target = np.log(y) if space == "log" else y
-
-    def apart(p):
-        with np.errstate(all="ignore"):
-            jac = grad(cols, p) * weights[:, None] / (value(cols, p)[:, None] if space == "log" else 1.0)
-            jac = jac / np.max(np.abs(jac), axis=0)
-        return np.all(np.isfinite(jac)) and np.linalg.cond(jac) <= TOLD_APART
-
-    def squares(p):
-        with np.errstate(all="ignore"):
-            f = value(cols, p)
-            total = float(np.sum((((np.log(f) if space == "log" else f) - target) * weights) ** 2))
-        return total if math.isfinite(total) else math.inf
-
-    was, now = squares(start), squares(again)
-    finished = _with_values(param_expr, symbols, again)
-    unsound = bool(stuck or not apart(again) or cancellation_ratio(finished, cols[0], y) > ILL_CONDITIONED_RATIO)
-    if not now <= was or (unsound and not ill and was <= 1.1 * now):
-        return params, expression, ill, message
-    return again, finished, unsound, f"{message}; finished with exact slopes" + (f" ({note})" if stuck else "")
 
 
 def _x_step(x: np.ndarray) -> np.ndarray:

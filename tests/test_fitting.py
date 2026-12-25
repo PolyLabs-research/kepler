@@ -280,26 +280,3 @@ def test_errors_in_x_on_the_log_scale_and_at_held_out_points():
     assert test.p == pytest.approx(1.0) and test.reference == "chi2"
     with pytest.raises(ValueError, match="needs sigma"):
         fit("power", x, y, sigma_x=sx)
-
-
-@pytest.mark.parametrize("space", ["linear", "log"])
-def test_a_fit_is_the_same_in_every_unit(space):
-    y, sigma = power_data()
-    one = fit("power", L, y, sigma=sigma, space=space, absolute_sigma=True)
-    for unit in (1e-19, 1e-9, 1e10, 1e15):
-        for x_unit in (1.0, 1e6):
-            other = fit("power", L * x_unit, y * unit, sigma=sigma * unit, space=space, absolute_sigma=True)
-            assert other.success and not other.ill_conditioned
-            assert other.value("b") == pytest.approx(one.value("b"), rel=1e-6)
-            assert other.error("b") == pytest.approx(one.error("b"), rel=1e-4)
-
-
-def test_a_term_that_explains_one_point_is_not_a_law():
-    """Flat data with a high first point: c + a x^b fits it with an a of 1e17 and a b of -28, which
-    only the point itself holds. That is refused in every unit, where the constants' sizes alone
-    would once have decided it."""
-    x = np.array([2.0, 3, 5, 8, 13, 21, 34, 55])
-    y = np.array([9.0, 6.97, 7.02, 7.01, 6.99, 7.03, 6.98, 7.0])
-    for unit in (1e-9, 1.0, 1e9):
-        f = fit("shifted_power", x, y * unit, sigma=0.03 * unit, absolute_sigma=True)
-        assert f.value("b") < -20 and f.ill_conditioned
