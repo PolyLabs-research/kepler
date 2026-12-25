@@ -156,7 +156,7 @@ def cell(name: str, runs: int, replicates: int, salt: int, methods=METHODS) -> d
                 elif method == "anchored":
                     sharing = compare_sharing_runs(situation["law"], seen, scatter="varying", anchor="centre")
                 else:
-                    sharing = compare_sharing_runs(situation["law"], seen, scatter=method)
+                    sharing = compare_sharing_runs(situation["law"], seen, scatter=method, anchor=None)
             except (ValueError, FloatingPointError, np.linalg.LinAlgError):
                 continue
             tie = sharing.entry(TIE)

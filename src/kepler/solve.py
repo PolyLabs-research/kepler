@@ -256,9 +256,10 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
         if bound is not None:
             here = np.clip(theta, -bound * (1 - 1e-9), bound * (1 - 1e-9))
             kwargs["bounds"] = ((-bound - here) / s + first, (bound - here) / s + first)
-        solution = least_squares(lambda u: bounded(over(constants(u)), limit), first,
-                                 jac=lambda u: lean(constants(u)) * s, method="trf", x_scale="jac",
-                                 max_nfev=most, ftol=tolerance, xtol=tolerance, gtol=None, **kwargs)
+        with np.errstate(all="ignore"):
+            solution = least_squares(lambda u: bounded(over(constants(u)), limit), first,
+                                     jac=lambda u: lean(constants(u)) * s, method="trf", x_scale="jac",
+                                     max_nfev=most, ftol=tolerance, xtol=tolerance, gtol=None, **kwargs)
         used += int(solution.nfev)
         theta, r, j = constants(solution.x), solution.fun, solution.jac / s
         left, step = _onto(j, r)

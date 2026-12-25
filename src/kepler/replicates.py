@@ -17,7 +17,9 @@ correlation (the bootstrap over seeds):
 
 Seeded: the same call gives the same numbers. The mean curve is fitted with each point weighted
 by its standard error over replicates (floored at a tenth of the median, so that points every
-replicate agrees on, such as a shared starting density, do not take infinite weight).
+replicate agrees on, such as a shared starting density, do not take infinite weight). The constants'
+covariance is the one that gives the law's curve the spread of the resampled curves where it was
+measured; their intervals are percentiles of the resampled constants themselves.
 """
 from __future__ import annotations
 
@@ -29,9 +31,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from kepler.fitting import Fit, _jsonable, fit
+from kepler.fitting import Fit, _jsonable, _on_link, fit
 from kepler.laws import Law
 from kepler.ranking import OCCAM_WINDOW, Ranking, rank
+from kepler.runs import ALIKE
+from kepler.solve import lengths
 
 
 def _matrix(x, Y) -> Tuple[np.ndarray, np.ndarray]:
@@ -49,9 +53,32 @@ def _matrix(x, Y) -> Tuple[np.ndarray, np.ndarray]:
 def _mean_and_error(Y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     mean = Y.mean(axis=0)
     sem = Y.std(axis=0, ddof=1) / math.sqrt(Y.shape[0])
+    size = np.max(np.abs(Y), axis=0)
+    sem = np.where(np.ptp(Y, axis=0) <= ALIKE * np.spacing(np.maximum(size, np.median(size))), 0.0, sem)
     positive = sem[sem > 0]
-    floor = 0.1 * float(np.median(positive)) if len(positive) else 1.0
+    floor = 0.1 * float(np.median(positive)) if len(positive) else float(np.max(np.abs(mean))) or 1.0
     return mean, np.maximum(sem, floor)
+
+
+def _covariance_of_the_curve(base: Fit, x: np.ndarray, samples: np.ndarray) -> np.ndarray:
+    """The covariance of the constants that gives the law, about its fit, the spread that the
+    resampled curves have at the settings. The constants' own spread would not: a power law's
+    amplitude is its value where x is 1, and far from there it is large and bent, in step with the
+    exponent's."""
+    curves = []
+    for params in samples:
+        _, link, _ = _on_link(dataclasses.replace(base, params=tuple(params)), [x])
+        curves.append(link)
+    curves = np.asarray(curves)
+    curves = curves[np.all(np.isfinite(curves), axis=1)]
+    _, _, g = _on_link(base, [x])
+    size = lengths(g)
+    size = np.where(np.isfinite(size) & (size > 0), size, 1.0)
+    if len(curves) < 2 or not np.all(np.isfinite(g)):
+        return np.full((g.shape[1],) * 2, np.inf)
+    back = np.linalg.pinv(g / size) / size[:, None]
+    root = back @ (curves - curves.mean(axis=0)).T / math.sqrt(len(curves) - 1)
+    return root @ root.T
 
 
 @dataclass(eq=False)
@@ -118,7 +145,7 @@ def fit_replicates(
     samples = np.asarray(draws, dtype=np.float64).reshape(-1, base.n_constants)
     k = base.n_constants
     if len(samples) >= max(10, 2 * k):
-        cov = np.atleast_2d(np.cov(samples, rowvar=False))
+        cov = _covariance_of_the_curve(base, x_arr, samples)
         tail = (1.0 - level) / 2.0 * 100.0
         low, high = np.percentile(samples, [tail, 100.0 - tail], axis=0)
         intervals = {p: (float(lo), float(hi)) for p, lo, hi in zip(base.param_names, low, high)}

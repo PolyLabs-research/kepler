@@ -422,12 +422,20 @@ def compare_sharing(
     patterns: Optional[Sequence[Sequence[str]]] = None,
     *,
     occam_window: float = OCCAM_WINDOW,
+    anchor: Optional[float] = None,
     **kwargs,
 ) -> Sharing:
     """Fit every sharing pattern (each subset of the law's constants, unless `patterns` names
     some) and say which the data support (see the module docstring). Keyword arguments go to
-    fit_groups."""
+    fit_groups. `anchor`: a value of x at which the groups' level is compared
+    (kepler.groups.anchored_law). Without it a tie on the constant that scales or shifts the law is
+    a tie at the law's own origin, which for a power law or a logarithm is wherever x's unit puts 1:
+    another question in metres than in kilometres."""
     law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
+    if anchor is not None:
+        from kepler.groups import anchored_law
+
+        law, _ = anchored_law(law, anchor)
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]
     patterns = [tuple(p) for p in patterns]

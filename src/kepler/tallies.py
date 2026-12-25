@@ -243,7 +243,9 @@ def tally(x: Sequence[float], y: Sequence[float], kind: str = "successes", *,
         raise ValueError("trials and exposure must be positive, and tallies not negative")
     if kind == "successes" and np.any(ys > sizes):
         raise ValueError("a run cannot have more successes than trials")
-    settings, index, runs = np.unique(xs, return_inverse=True, return_counts=True)
+    from kepler.runs import settings_of
+
+    settings, index, runs = settings_of(xs)
     total = np.bincount(index, weights=ys)
     size = np.bincount(index, weights=sizes)
     pearson, informative = [], []
