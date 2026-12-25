@@ -181,6 +181,92 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
     return value, grad
 
 
+@functools.lru_cache(maxsize=1024)
+def powers_about(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], variables: Tuple[sympy.Symbol, ...],
+                 leave: Tuple[sympy.Symbol, ...] = ()):
+    """(`param_expr` with each a*x**b in it, a and b constants, written a*(x/x0)**b; the symbols x0,
+    one a variable; (a, which variable, b) for each). It is the same law, whose `a` is that term's
+    size at x0 and not where x is 1, wherever that lies in x's unit. Only a constant that stands
+    nowhere else is rewritten, and none in `leave`."""
+    middles = tuple(sympy.Symbol(f"{v}0__", positive=True) for v in variables)
+    moved = []
+    for symbol in symbols:
+        homes = [n for n in sympy.preorder_traversal(param_expr) if symbol in n.args]
+        if symbol in leave or not homes or not all(n.is_Mul for n in homes):
+            continue
+        for i, v in enumerate(variables):
+            powers = [{f for f in n.args if f.is_Pow and f.base == v and f.exp.free_symbols
+                       and not f.exp.free_symbols & {*variables, symbol}} for n in homes]
+            common = set.intersection(*powers)
+            if len(common) != 1:
+                continue
+            power = common.pop()
+            param_expr = param_expr.replace(
+                lambda n: n.is_Mul and symbol in n.args and power in n.args,
+                lambda n: n.func(*[(v / middles[i]) ** power.exp if f == power else f for f in n.args]))
+            moved.append((symbol, i, power.exp))
+            break
+    return param_expr, middles, tuple(moved)
+
+
+def middle_of(column: np.ndarray) -> float:
+    """The geometric mean of a variable that is above zero, and 1 for any other."""
+    column = np.asarray(column, dtype=np.float64)
+    return float(np.exp(np.mean(np.log(column)))) if len(column) and np.all(column > 0) else 1.0
+
+
+class Inside:
+    """A law as the solver sees it, written about the middle of its data (powers_about): x in
+    nanometres and x in light years are then the same numbers, and so are the constants. A power's
+    amplitude where x is 1 and its exponent trade off the more sharply the further off that is,
+    along a valley so bent that a fit crawls.
+
+    `value` and `slopes` take the inner constants, and `value_at` other settings; `inner` and
+    `outer` turn one kind into the other, and `turn` is d outer / d inner. `at`: the middles, when
+    they are not those of `cols`; `leave`: constants that stay as they are."""
+
+    def __init__(self, param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol],
+                 cols: Sequence[np.ndarray], at: Optional[Sequence[float]] = None,
+                 leave: Sequence[sympy.Symbol] = ()):
+        symbols, variables = tuple(symbols), tuple(variables)
+        expr, middles, moved = powers_about(param_expr, symbols, variables, tuple(leave))
+        self.at = list(at) if at is not None else [middle_of(c) for c in cols]
+        keep = sorted({i for _, i, _ in moved})
+        value, grad = gradient_fn(expr, symbols, (*variables, *(middles[i] for i in keep)))
+
+        def given(cols):
+            return [*cols, *(np.full(len(cols[0]), self.at[i]) for i in keep)]
+
+        there = given(cols)
+        self.value = lambda p: value(there, p)
+        self.slopes = lambda p: grad(there, p)
+        self.value_at = lambda cols, p: value(given(cols), p)
+        self.moved = [(symbols.index(a), math.log(self.at[i]), compile_numpy(symbols, e),
+                       compile_numpy(symbols, _derivatives(e, symbols))) for a, i, e in moved]
+
+    def _turned(self, params: Sequence[float], sign: float) -> np.ndarray:
+        out = np.array([float(v) for v in params])
+        with np.errstate(all="ignore"):
+            for j, log_at, exponent, _ in self.moved:  # (no exponent holds a constant that is moved)
+                out[j] = out[j] * np.exp(sign * log_at * float(exponent(*params)))
+        return out
+
+    def inner(self, params: Sequence[float]) -> np.ndarray:
+        return self._turned(params, 1.0)
+
+    def outer(self, params: Sequence[float]) -> np.ndarray:
+        return self._turned(params, -1.0)
+
+    def turn(self, params: Sequence[float]) -> np.ndarray:
+        """d outer / d inner at the outer constants `params`."""
+        out = np.eye(len(params))
+        with np.errstate(all="ignore"):
+            for j, log_at, exponent, slopes in self.moved:
+                out[j] = -params[j] * log_at * np.array([float(s) for s in slopes(*params)])
+                out[j, j] = np.exp(-log_at * float(exponent(*params)))
+        return out
+
+
 def _as_float(v: float) -> Optional[float]:
     v = float(v)
     return v if np.isfinite(v) else None
@@ -394,17 +480,24 @@ def _fit_parametrized(
                 space=space, weighted=sigma is not None)
 
     try:
-        value, grad = gradient_fn(param_expr, symbols, (x_symbol,))
+        # (`bound` is a limit on the constants as they stand)
+        law = Inside(param_expr, symbols, (x_symbol,), [x], leave=() if bound is None else symbols)
     except Exception as exc:  # pragma: no cover - defensive
         return RefineResult(expression=expr, message=f"could not compile: {exc}", **base)
 
-    def predict(params: Sequence[float]) -> np.ndarray:
+    def inside(params: Sequence[float]) -> np.ndarray:
         try:
-            return value([x], params)
+            return law.value(params)
         except Exception:
             return np.full(n, np.nan)
 
-    fit_residuals, slopes = on_scale(predict, lambda p: grad([x], p), target, weights, space)
+    def predict(params: Sequence[float]) -> np.ndarray:
+        return inside(law.inner(params))
+
+    inner_residuals, slopes = on_scale(inside, law.slopes, target, weights, space)
+
+    def fit_residuals(params: Sequence[float]) -> np.ndarray:
+        return inner_residuals(law.inner(params))
 
     def fit_rms(params: Sequence[float]) -> float:
         res = fit_residuals(params)
@@ -419,7 +512,7 @@ def _fit_parametrized(
         res.fit_rms = fit_rms(params)
         res.n_constants = count_constants(expression)
         res.max_abs_parameter = float(np.max(np.abs(params))) if len(params) else float("nan")
-        res.condition_number = condition_number(slopes(params)) if len(params) else float("nan")
+        res.condition_number = condition_number(slopes(law.inner(params))) if len(params) else float("nan")
         res.cancellation_ratio = cancellation_ratio(expression, x, y, x_symbol)
         at_bound = bound is not None and len(params) and res.max_abs_parameter >= bound * (1 - 1e-6)
         res.ill_conditioned = bool(
@@ -444,22 +537,23 @@ def _fit_parametrized(
     if bound is not None:
         p_start = np.clip(p_start, -bound * (1 - 1e-9), bound * (1 - 1e-9))
     try:
-        sol = minimise(fit_residuals, p_start, slopes, size=data_size(target, weights), max_nfev=max_nfev,
-                       bound=bound)
+        sol = minimise(inner_residuals, law.inner(p_start), slopes, size=data_size(target, weights),
+                       max_nfev=max_nfev, bound=bound)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"optimiser failed: {exc}")
 
     doubt = "" if sol.converged else f"; {sol.message}"
-    cost1 = fit_rms(sol.params)
+    found = law.outer(sol.params)
+    cost1 = fit_rms(found)
     if not np.isfinite(cost1) or cost1 >= cost0 * (1 - 1e-9):
         return finish(expr, p0, rmse0, rmse0, r2_0, False,
                       f"fit did not improve on predicted constants{doubt}", sol.converged)
     try:
-        refined = fitted_expression(param_expr, symbols, sol.params, x_symbol)
+        refined = fitted_expression(param_expr, symbols, found, x_symbol)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"could not substitute fitted constants: {exc}")
-    pred1 = predict(sol.params)
-    return finish(refined, sol.params, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
+    pred1 = predict(found)
+    return finish(refined, found, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
                   f"constants refitted by least squares{doubt}", sol.converged)
 
 

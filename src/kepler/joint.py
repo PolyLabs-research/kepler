@@ -32,7 +32,6 @@ from scipy import stats
 from kepler.fitting import (
     Fit,
     _columns,
-    _gradient_fn,
     _jsonable,
     _variable_symbols,
     _with_values,
@@ -43,7 +42,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import _check_space, _point_weights
+from kepler.refine import Inside, _check_space, _point_weights, middle_of, powers_about
 from kepler.solve import covariance, data_size, least_sum, minimise, on_scale, out_of_reach
 
 
@@ -264,20 +263,28 @@ def fit_groups(
                     start[layout.index[g, j]] = values[g]
 
     expr, symbols = law.parametrized()
-    value, grad = _gradient_fn(expr, symbols, _variable_symbols(law.variables))
     group_rows = [np.flatnonzero(gidx == g) for g in range(len(groups))]
-    group_cols = [[c[r] for c in cols] for r in group_rows]
+    # Every group's law written about one middle (kepler.refine.Inside). A constant that the groups
+    # share stays as it is where the exponent beside it is each group's own: it is then the value
+    # where x is 1 that is shared, and nowhere else are the groups level.
+    free = {s for p, s in zip(law.params, symbols) if p not in shared}
+    leave = [s for s, _, e in powers_about(expr, tuple(symbols), _variable_symbols(law.variables))[2]
+             if s not in free and e.free_symbols & free]
+    at = [middle_of(c) for c in cols]
+    inside = [Inside(expr, symbols, _variable_symbols(law.variables), [c[r] for c in cols], at=at, leave=leave)
+              for r in group_rows]
+    turned = _Turned(inside, layout.index)
 
     def mu(theta):
         out = np.empty(n)
         for g, rows in enumerate(group_rows):
-            out[rows] = value(group_cols[g], theta[layout.index[g]])
+            out[rows] = inside[g].value(theta[layout.index[g]])
         return out
 
     def jac(theta):
         out = np.zeros((n, len(theta)))
         for g, rows in enumerate(group_rows):
-            local = grad(group_cols[g], theta[layout.index[g]])
+            local = inside[g].slopes(theta[layout.index[g]])
             for j in range(len(law.params)):
                 out[rows, layout.index[g, j]] += local[:, j]
         return out
@@ -286,9 +293,44 @@ def fit_groups(
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
     if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev)
+        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev, turned)
     lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
-    return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev)
+    return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev, turned)
+
+
+class _Turned:
+    """All groups' constants in one vector, in the solver's form and back (kepler.refine.Inside)."""
+
+    def __init__(self, inside: Sequence[Inside], index: np.ndarray):
+        self.inside, self.index = inside, index
+
+    def inner(self, theta) -> np.ndarray:
+        out = np.asarray(theta, dtype=np.float64).copy()
+        for law, at in zip(self.inside, self.index):
+            out[at] = law.inner(np.asarray(theta)[at])
+        return out
+
+    def outer(self, theta) -> np.ndarray:
+        out = np.asarray(theta, dtype=np.float64).copy()
+        for law, at in zip(self.inside, self.index):
+            out[at] = law.outer(np.asarray(theta)[at])
+        return out
+
+    def turn(self, theta) -> np.ndarray:
+        out = np.eye(len(theta))
+        for law, at in zip(self.inside, self.index):
+            out[np.ix_(at, at)] = law.turn(np.asarray(theta)[at])
+        return out
+
+
+def _covariance_turned(cov: np.ndarray, turn: np.ndarray) -> Tuple[np.ndarray, bool]:
+    """(the covariance of the outer constants, whether double precision holds it)."""
+    if not np.all(np.isfinite(cov)):
+        return cov, True
+    with np.errstate(all="ignore"):
+        out = turn @ cov @ turn.T
+    held = bool(np.all(np.isfinite(out)))
+    return (out if held else np.full_like(out, np.inf)), held
 
 
 def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute_sigma) -> GroupFit:
@@ -301,17 +343,16 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev) -> GroupFit:
+def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, turned) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
     weighted = sigma is not None
     target = np.log(y) if space == "log" else y
     residuals, slopes = on_scale(mu, jac, target, weights, space)
-    sol = minimise(residuals, start, slopes, size=data_size(target, weights), max_nfev=max_nfev)
-    theta = sol.params
-    resid = residuals(theta)
-    if not np.all(np.isfinite(resid)):
+    sol = minimise(residuals, turned.inner(start), slopes, size=data_size(target, weights), max_nfev=max_nfev)
+    resid, theta = residuals(sol.params), turned.outer(sol.params)
+    if not (np.all(np.isfinite(resid)) and np.all(np.isfinite(theta))):
         return _failed(common, theta, "the fitted law is not finite at every row", "gaussian", space, True,
                        sigma, absolute_sigma)
     rss = float(np.sum(resid ** 2))
@@ -322,9 +363,11 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = covariance(slopes(theta), s2)
+    cov, singular = covariance(slopes(sol.params), s2)
+    singular = singular or out_of_reach(slopes, sol.params, np.sqrt(np.diag(cov)))
+    cov, held = _covariance_turned(cov, turned.turn(theta))
+    singular = singular or not held
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
-    singular = singular or out_of_reach(slopes, theta, stderr)
     neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
     bic, aicc = information(neg2, n, k)
     return GroupFit(**common, params=tuple(float(v) for v in theta), stderr=stderr,
@@ -335,9 +378,9 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
                     inflate=bool(inflate and known))
 
 
-def _likelihood(common, model: Model, lik, start, inflate, max_nfev) -> GroupFit:
+def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> GroupFit:
     n = common["n"]
-    sol = maximise(model, lik, start, max_iter=max_nfev)
+    sol = maximise(model, lik, turned.inner(start), max_iter=max_nfev)
     k = len(start)
     if not math.isfinite(sol.nll):
         return _failed(common, start, sol.message, lik.name, "linear", False, None, True)
@@ -345,7 +388,11 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev) -> GroupFit
     deviance = max(0.0, 2.0 * (sol.nll - saturated)) if saturated is not None else math.nan
     dof = n - k
     scale = max(1.0, deviance / dof) if inflate and math.isfinite(deviance) and dof > 0 else 1.0
-    cov_full = sol.covariance * scale
+    theta = turned.outer(sol.params)
+    turn = np.eye(k + len(sol.extra))
+    turn[:k, :k] = turned.turn(theta)
+    cov_full, held = _covariance_turned(sol.covariance * scale, turn)
+    unseen = getattr(lik, "n_events", 1) == 0
     separated = (isinstance(lik, Binomial) and bool(np.all((lik.k == 0) | (lik.k == lik.n)))
                  and deviance < 1e-4)
     notes = [sol.message]
@@ -353,13 +400,16 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev) -> GroupFit
         notes.append("perfect separation: the data only bound how sharp the law is")
     if sol.singular:
         notes.append("constants not identifiable from these data")
+    if unseen:
+        notes.append("every time is only a lower bound: no event was seen")
     bic, aicc = information(2.0 * sol.nll, lik.n_obs, k + len(lik.extra_names))
     extra_err = [float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov_full)[k:]]
-    return GroupFit(**common, params=tuple(float(v) for v in sol.params),
+    return GroupFit(**common, params=tuple(float(v) for v in theta),
                     stderr=tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov_full)[:k]),
                     covariance=cov_full[:k, :k], n_obs=lik.n_obs, rss=deviance, neg2loglik=2.0 * sol.nll, bic=bic,
                     aicc=aicc, likelihood=lik.name, space="linear", weighted=True, absolute_sigma=True,
-                    error_scale=float(scale), ill_conditioned=bool(sol.singular or separated or not sol.converged),
+                    error_scale=float(scale),
+                    ill_conditioned=bool(sol.singular or separated or unseen or not held or not sol.converged),
                     success=True, message="; ".join(notes),
                     nuisance={e: float(v) for e, v in zip(lik.extra_names, sol.extra)},
                     nuisance_stderr=dict(zip(lik.extra_names, extra_err)), inflate=bool(inflate))

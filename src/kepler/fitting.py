@@ -66,6 +66,7 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
+    Inside,
     _check_space,
     _point_weights,
     cancels,
@@ -490,10 +491,10 @@ def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space,
     """The effective-variance fit (fit's sigma_x): (constants, not converged, message, effective
     errors on the fit scale at the solution). The errors change with the constants, so the slopes of
     the residuals are taken by differences."""
-    value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(("x",)))
-    parts = _effective_parts(value, x, y, sigma_y, sigma_x, space)
+    law = Inside(param_expr, symbols, _variable_symbols(("x",)), [x])
+    parts = _effective_parts(law.value_at, x, y, sigma_y, sigma_x, space)
     target = np.log(y) if space == "log" else y
-    _, e0 = parts(np.asarray(start, dtype=np.float64))
+    _, e0 = parts(law.inner(start))
 
     def residuals(p):
         m, e = parts(p)
@@ -501,10 +502,11 @@ def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space,
 
     note = "effective variance with errors in x"
     try:
-        sol = minimise(residuals, start, size=data_size(target, 1.0 / e0), max_nfev=max_nfev)
+        sol = minimise(residuals, law.inner(start), size=data_size(target, 1.0 / e0), max_nfev=max_nfev)
     except Exception as exc:
         return [float(v) for v in start], True, f"{note}; optimiser failed: {exc}", e0
-    return [float(v) for v in sol.params], not sol.converged, f"{note}; {sol.message}", parts(sol.params)[1]
+    return ([float(v) for v in law.outer(sol.params)], not sol.converged, f"{note}; {sol.message}",
+            parts(sol.params)[1])
 
 
 def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
@@ -523,20 +525,38 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
 
 def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
     """Weighted least squares for any number of variables: (constants, not converged, message)."""
-    value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
+    law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     target = np.log(y) if space == "log" else y
-    residuals, slopes = on_scale(lambda p: value(cols, p), lambda p: grad(cols, p), target, weights, space)
+    residuals, slopes = on_scale(law.value, law.slopes, target, weights, space)
     try:
-        sol = minimise(residuals, start, slopes, size=data_size(target, weights), max_nfev=max_nfev)
+        sol = minimise(residuals, law.inner(start), slopes, size=data_size(target, weights), max_nfev=max_nfev)
     except Exception as exc:  # scipy raises on a start that is not finite
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
-    return [float(v) for v in sol.params], not sol.converged, sol.message
+    return [float(v) for v in law.outer(sol.params)], not sol.converged, sol.message
+
+
+def _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2):
+    """(the constants' covariance for a variance s2 of the weighted residuals, whether the data leave
+    some of them open): judged and worked out with the law written about the middle of the data, so
+    that neither hangs on the unit of x, and turned back."""
+    law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+    _, slopes = on_scale(law.value, law.slopes, target, weights, space)
+    inner = law.inner(params)
+    cov, singular = covariance(slopes(inner), s2)
+    if singular:
+        return cov, True
+    turn = law.turn(params)
+    with np.errstate(all="ignore"):
+        out = turn @ cov @ turn.T
+    if not np.all(np.isfinite(out)) or (s2 > 0 and np.any(np.diag(out) <= 0)):  # too large or small to hold
+        return np.full_like(out, np.inf), True
+    return out, out_of_reach(slopes, inner, np.sqrt(np.diag(cov)))
 
 
 def _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y, weights,
                       space, weighted, absolute_sigma, inflate, ill, message) -> Fit:
     n = len(y)
-    value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
+    value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
     f = value(cols, params)
     target = np.log(y) if space == "log" else y
     with np.errstate(all="ignore"):
@@ -545,9 +565,11 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
     if not np.all(np.isfinite(resid)):
         what = "x" if variables == ("x",) else "row"
         positive = "" if space == "linear" else " (or not positive)"
-        return _failed(name, formula, n, space, weighted, absolute_sigma,
-                       f"the fitted law is not finite at every {what}{positive}",
-                       param_expr, symbols, params, variables=variables)
+        why = f"the fitted law is not finite at every {what}{positive}"
+        if not np.all(np.isfinite(params)):
+            why = "its constants are too large to be written in this unit of x: give x in a larger one"
+        return _failed(name, formula, n, space, weighted, absolute_sigma, why, param_expr, symbols, params,
+                       variables=variables)
     rss = float(np.sum(resid ** 2))
     w2 = weights ** 2
     centre = float(np.sum(w2 * target) / np.sum(w2))
@@ -555,15 +577,13 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
     r2_fit = 1.0 - rss / ss_tot if ss_tot > 1e-300 else (1.0 if rss <= 1e-300 else 0.0)
 
     k = len(params)
-    _, slopes = on_scale(lambda p: value(cols, p), lambda p: grad(cols, p), target, weights, space)
     dof = n - k
     if weighted and absolute_sigma:
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = covariance(slopes(params), s2)
+    cov, singular = _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2)
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
-    singular = singular or out_of_reach(slopes, params, stderr)
     # Known errors: -2 ln L is the chi-square. Unknown error size, profiled out: n ln(RSS / n).
     known = weighted and absolute_sigma
     neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
@@ -603,15 +623,17 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
     if problem:
         return _failed(name, formula, n, "linear", True, True, problem, param_expr, symbols, start,
                        likelihood=lik.name, variables=variables, link=lik.link)
-    value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
-    model = Model(lambda p: value(cols, p), lambda p: grad(cols, p))
-    sol = maximise(model, lik, start, max_iter=max_nfev)
+    law_inside = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+    model = Model(law_inside.value, law_inside.slopes)
+    sol = maximise(model, lik, law_inside.inner(start), max_iter=max_nfev)
     if not math.isfinite(sol.nll):
         return _failed(name, formula, n, "linear", True, True, sol.message, param_expr, symbols, start,
                        likelihood=lik.name, variables=variables, link=lik.link)
 
     k = len(symbols)
-    params = [float(v) for v in sol.params]
+    params = [float(v) for v in law_inside.outer(sol.params)]
+    turn = np.eye(k + len(sol.extra))
+    turn[:k, :k] = law_inside.turn(params)
     mu = model.value(sol.params)
     nll = sol.nll
     saturated = lik.saturated()
@@ -630,7 +652,9 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
         r2_fit = 1.0 - math.exp(min(700.0, 2.0 * (nll - null) / max(lik.n_obs, 1)))
     dof = n - k
     scale = max(1.0, deviance / dof) if inflate and math.isfinite(deviance) and dof > 0 else 1.0
-    cov_full = sol.covariance * scale
+    with np.errstate(all="ignore"):
+        cov_full = sol.covariance * scale
+        cov_full = turn @ cov_full @ turn.T if np.all(np.isfinite(cov_full)) else cov_full
     cov = cov_full[:k, :k]
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
     extra_err = [float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov_full)[k:]]
@@ -645,7 +669,10 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
                      "only bound how sharp it is (perfect separation)")
     if sol.singular:
         notes.append("constants not identifiable from these data")
-    ill = bool(sol.singular or separated or not sol.converged)
+    unseen = getattr(lik, "n_events", 1) == 0  # the later the better, and no law is the best
+    if unseen:
+        notes.append("every time is only a lower bound: no event was seen")
+    ill = bool(sol.singular or separated or unseen or not sol.converged or not np.all(np.isfinite(cov_full)))
 
     bic, aicc = information(2.0 * nll, lik.n_obs, k + len(nuisance))
     observed = lik.observed()
