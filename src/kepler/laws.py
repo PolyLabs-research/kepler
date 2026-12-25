@@ -135,7 +135,7 @@ def _guess_exponential(x, y, area: bool = False):
 def _guess_logistic(x, y):
     order = np.argsort(x)
     xs, ys = x[order], y[order]
-    c = float(ys[np.argmax(np.abs(ys))])  # the largest, with its sign
+    c = float(np.max(ys) if np.sum(ys) >= 0 else np.min(ys))  # on the side where most of y lies
     span = float(np.ptp(xs)) or float(np.max(np.abs(xs))) or 1.0
     trend = np.sign(np.corrcoef(xs, ys)[0, 1]) if np.ptp(xs) > 0 and np.ptp(ys) > 0 else 1.0
     k = (trend or 1.0) * (1.0 if c >= 0 else -1.0) * 4.0 / span
@@ -153,12 +153,8 @@ def _guess_logistic(x, y):
 
 
 def _guess_shifted_power(x, y):
-    middle = float(np.exp(np.mean(np.log(x))))
-    found = _scan(lambda b: np.column_stack([np.ones_like(x), (x / middle) ** b]), _EXPONENTS, y)
-    if found is None:  # outside the law's domain
-        return [float(np.mean(y)), 1e-3 * _scale(y), -1.0]
-    (c, a), b = found
-    return [c, a * middle ** -b, b]
+    found = _shifted_power_starts(x, y)
+    return found[0] if found else [float(np.mean(y)), 1e-3 * _scale(y), -1.0]
 
 
 def _crossings(x: np.ndarray, y: np.ndarray, level: float) -> List[float]:
@@ -503,7 +499,7 @@ LAWS: Dict[str, Law] = {law.name: law for law in (
         "logistic step of height c at x0 (a survival curve)", _guess_logistic),
     Law("shifted_power", "c + a*x**b", ("c", "a", "b"),
         "power-law approach to a limit (finite-size scaling)", _guess_shifted_power, positive_x=True,
-        others=_shifted_power_starts),
+        others=lambda x, y: _shifted_power_starts(x, y)[1:]),
     # Approach to a steady state over time (density, damage): x is the generation, x >= 0.
     Law("relaxation", "c + a*exp(-x/tau)", ("c", "a", "tau"),
         "exponential approach to the level c with time constant tau", _guess_relaxation,

@@ -25,22 +25,13 @@ terms: a*x**b + c with b -> 0 and a ~ -c ~ 1e3 is a logarithm in disguise and
 posts a respectable R^2. Such fits are detected by the cancellation ratio (the
 largest top-level term relative to the signal) and flagged `ill_conditioned`;
 refine_expression then prefers the well-conditioned variant.
-
-Weights and log space
----------------------
-refine_expression and refine_parametrized take an optional `sigma` per point
-(residuals are divided by it, so a point measured with more seeds counts for
-more) and `space="log"`, which fits log(f(x)) to log(y) for data spanning
-decades (sigma then becomes sigma/y, the delta-method error of log y). RMSE
-and R^2 are always reported unweighted in linear space; `fit_rms` is what the
-optimiser minimised.
 """
 from __future__ import annotations
 
 import functools
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import sympy
@@ -76,17 +67,6 @@ class RefineResult:
     ill_conditioned: bool = False
     variant: str = "template"
     note: str = ""
-    # The fitted model with named parameters: `param_expression` in x and `param_symbols`,
-    # whose values are `parameters`, in the same order. kepler.fitting builds error bars and
-    # prediction bands from these.
-    param_expression: Optional[sympy.Expr] = None
-    param_symbols: List[sympy.Symbol] = field(default_factory=list)
-    # What least squares minimised: residuals in `space` ("linear" or "log"), each divided by
-    # its sigma when `weighted`. `fit_rms` is the root mean square of those residuals; with
-    # no sigma in linear space it equals `rmse`.
-    space: str = "linear"
-    weighted: bool = False
-    fit_rms: float = float("nan")
 
     @property
     def n_parameters(self) -> int:
@@ -191,17 +171,19 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
 @functools.lru_cache(maxsize=1024)
 def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], variables: Tuple[sympy.Symbol, ...],
                      leave: Tuple[sympy.Symbol, ...] = ()):
-    """`param_expr` with each a*x**b in it written a*(x/x0)**b, and each a*exp(b*x) written
-    a*exp(b*(x - x0)) (the same for exp(b*x**2), exp(-x/tau) and their like): the same law, whose `a`
-    is that term's size in the middle of the data and not where x is 1, or 0, wherever that lies in
-    x's unit. Only a constant that stands nowhere else is rewritten, and none in `leave`. The tau of an
-    exp(-x/tau) becomes a rate first: the law is nearer to straight in the rate, which can pass
-    through 0 (a straight line) where a tau has to go by way of infinity, and a step that takes
-    tau from 5 to -3 lands on another law.
+    """`param_expr` with each a*x**b in it written a*(x/x0)**b, each a*exp(b*x) written
+    a*exp(b*(x - x0)) (the same for exp(b*x**2), exp(-x/tau) and their like), and each a*x + b written
+    a*(x - x0) + b (and higher powers with it, where every power below the highest is there): the
+    same law, whose `a` or `b` is a value in the middle of the data and not where x is 1, or 0,
+    wherever that lies in x's unit. Only a constant that stands nowhere else is rewritten, and none
+    in `leave`. The tau of an exp(-x/tau) becomes a rate first: the law is nearer to straight in the
+    rate, which can pass through 0 (a straight line) where a tau has to go by way of infinity, and a
+    step that takes tau from 5 to -3 lands on another law.
 
     Returns (the expression; its middles: the symbol of each, and what it is the middle of, "power"
-    or "mean", and of which expression in the variables; (a, which middle, b) for each; the constants
-    that are rates)."""
+    or "mean", and of which expression in the variables; (a, which middle, b) for each amplitude;
+    (the constants from the lowest power up, which middle) for each polynomial; the constants that
+    are rates)."""
     rates = []
     for symbol in symbols:
         nodes = list(sympy.preorder_traversal(param_expr))
@@ -211,16 +193,40 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
             param_expr = param_expr.xreplace({1 / symbol: symbol})
             rates.append(symbol)
     middles: List[Tuple[sympy.Symbol, str, sympy.Expr]] = []
-    moved = []
 
     def middle(kind: str, of: sympy.Expr) -> int:
-        for i, (_, k, e) in enumerate(middles):
-            if (k, e) == (kind, of):
-                return i
         middles.append((sympy.Symbol(f"middle{len(middles)}__", positive=True if kind == "power" else None), kind, of))
         return len(middles) - 1
 
-    fixed = set(variables)
+    # polynomials
+    lines = []
+    places = [n for n in sympy.preorder_traversal(param_expr)]
+    alone = {s for s in symbols if s not in leave and sum(n == s for n in places) == 1}
+    for node in places:
+        if not node.is_Add:
+            continue
+        for x in variables:
+            powers = {}
+            for term in node.args:
+                if term in alone:
+                    powers[0] = (term, term)
+                elif term.is_Mul and len(term.args) == 2 and alone & set(term.args):
+                    (constant,) = alone & set(term.args) if len(alone & set(term.args)) == 1 else (None,)
+                    power = next(a for a in term.args if a != constant)
+                    base, degree = power.as_base_exp()
+                    if constant is not None and base == x and degree.is_Integer and degree > 0:
+                        powers[int(degree)] = (constant, term)
+            if len(powers) < 2 or sorted(powers) != list(range(len(powers))):
+                continue
+            i = middle("mean", x)
+            moved_terms = [powers[0][0], *(powers[k][0] * (x - middles[i][0]) ** k for k in range(1, len(powers)))]
+            rest = [t for t in node.args if t not in [term for _, term in powers.values()]]
+            param_expr = param_expr.xreplace({node: sympy.Add(*rest, *moved_terms, evaluate=False)})
+            lines.append((tuple(powers[k][0] for k in range(len(powers))), i))
+            break
+
+    # amplitudes
+    moved, fixed = [], set(variables)
     for symbol in symbols:
         homes = [n for n in sympy.preorder_traversal(param_expr) if symbol in n.args]
         if symbol in leave or not homes or not all(n.is_Mul for n in homes):
@@ -242,7 +248,7 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
                 lambda n: n.is_Mul and symbol in n.args and factor in n.args,
                 lambda n: n.func(*[written if f == factor else f for f in n.args], evaluate=False))
             moved.append((symbol, i, rate))
-    return param_expr, tuple(middles), tuple(moved), tuple(rates)
+    return param_expr, tuple(middles), tuple(moved), tuple(lines), tuple(rates)
 
 
 class Inside:
@@ -250,10 +256,10 @@ class Inside:
     (about_the_middle): x in nanometres and x in light years are then the same numbers, and so are
     the constants. A power's amplitude where x is 1 and its exponent trade off the more sharply the
     further off that is, along a valley so bent that a fit crawls; and so do an exponential's value
-    in the year 0 and its rate.
+    in the year 0 and its rate, or a straight line's.
 
-    `value` and `slopes` take the inner constants, and `value_at` other settings; `along` is the
-    law's slope in x. `inner` and `outer` turn one kind of constants into the other, and `turn` is
+    `value` and `slopes` take the inner constants, `value_at` and `slopes_at` other settings as well;
+    `along` is the law's slope in x. `inner` and `outer` turn one kind of constants into the other, and `turn` is
     d outer / d inner. `whole`: the data whose middle it is, when `cols` are some of them; `leave`:
     constants that stay as they are."""
 
@@ -262,7 +268,7 @@ class Inside:
                  leave: Sequence[sympy.Symbol] = (), shifts: Optional[Sequence[float]] = None):
         symbols, variables = tuple(symbols), tuple(variables)
         self._law = param_expr, symbols, variables, cols, whole, leave
-        self.expr, middles, moved, rates = about_the_middle(param_expr, symbols, variables, tuple(leave))
+        self.expr, middles, moved, lines, rates = about_the_middle(param_expr, symbols, variables, tuple(leave))
         names = tuple(s for s, _, _ in middles)
         self._places = [_places(kind, compile_numpy(variables, of), whole if whole is not None else cols)
                         for _, kind, of in middles]
@@ -275,26 +281,42 @@ class Inside:
         self.value = lambda p: value(there, p)
         self.slopes = lambda p: grad(there, p)
         self.value_at = lambda cols, p: value(self._given(cols), p)
+        self.slopes_at = lambda cols, p: grad(self._given(cols), p)
         self._args = symbols, variables, names
         self._rates = [symbols.index(s) for s in rates]
-        self._moved = [(symbols.index(a), i) for a, i, _ in moved]
+        self._moved = [(symbols.index(a), i) for a, i, _ in moved] + [(symbols.index(c[0]), i) for c, i in lines]
         self.moved = [(symbols.index(a), self.shifts[i], compile_numpy(symbols, e),
                        compile_numpy(symbols, _derivatives(e, symbols))) for a, i, e in moved]
+        self._lines = [([symbols.index(s) for s in c], self.shifts[i]) for c, i in lines]
 
-    def where_seen(self, slopes: np.ndarray) -> "Inside":
-        """The same law about the middles of where each amplitude is seen: a setting counts by the
-        square of the amplitude's slope there (`slopes`: rows x constants, at a start). What is left
-        of a decay long over says nothing of it, and with x counted from there a small step in the
-        rate throws the beginning far off; from here an amplitude and its rate have effects of their
-        own."""
+    def where_seen(self, params: Sequence[float], lean: Callable[["Inside"], Callable]) -> "Inside":
+        """The same law about the middles of where each amplitude is seen at the (outer) constants
+        `params`: a setting counts by the square of the amplitude's slope there, on the scale of the
+        fit (`lean`: from a law to the function that gives its slopes on that scale). What is left of
+        a decay long over says nothing of it, and with x counted from there a small step in the rate
+        throws the beginning far off; from here an amplitude and its rate have effects of their own."""
         if not self._moved:
             return self
-        weight = np.zeros((len(slopes), len(self.shifts)))
-        for j, i in self._moved:
-            weight[:, i] += slopes[:, j] ** 2
-        shifts = [_middle(v, w) for v, w in zip(self._places, weight.T)]
+        shifts, left = list(self.shifts), list(self._moved)
+        # (what a decay is in the plain middle may be less than a double holds, and what a growth is
+        # at x = 0 as well)
+        for law in (self, self.as_it_stands()):
+            with np.errstate(all="ignore"):
+                slopes = np.abs(np.asarray(lean(law)(law.inner(params)), dtype=np.float64))
+            for j, i in list(left):
+                top = float(np.max(slopes[:, j]))
+                if 0 < top < math.inf:
+                    shifts[i] = _middle(self._places[i], (slopes[:, j] / top) ** 2)
+                    left.remove((j, i))
+            if not left:
+                break
         expr, symbols, variables, cols, whole, leave = self._law
         return Inside(expr, symbols, variables, cols, whole, leave, shifts)
+
+    def as_it_stands(self) -> "Inside":
+        """The law with its constants as the caller wrote them."""
+        expr, symbols, variables, cols, whole, _ = self._law
+        return Inside(expr, symbols, variables, cols, whole, symbols)
 
     def along(self, cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
         """d law / d x at settings `cols` of a law of one variable: written out, and by a one-sided
@@ -323,11 +345,13 @@ class Inside:
         return out
 
     def _carry(self, params: np.ndarray, sign: float) -> np.ndarray:
-        """Each amplitude carried to the middle (1) or back (-1)."""
+        """Each amplitude and polynomial carried to the middle (1) or back (-1)."""
         out = params.copy()
         with np.errstate(all="ignore"):
             for j, shift, rate, _ in self.moved:  # (no exponent holds a constant that is carried)
                 out[j] = out[j] * np.exp(sign * shift * float(rate(*params)))
+            for at, shift in self._lines:
+                out[at] = _taylor(len(at), sign * shift) @ params[at]
         return out
 
     def inner(self, params: Sequence[float]) -> np.ndarray:
@@ -345,9 +369,17 @@ class Inside:
             for j, shift, rate, slopes in self.moved:
                 for i, s in enumerate(slopes(*params)):
                     out[j, i] -= params[j] * shift * float(s)
+            for at, shift in self._lines:
+                out[np.ix_(at, at)] = _taylor(len(at), -shift)
             for j in self._rates:
                 out[j] *= -1.0 / params[j] ** 2
         return out
+
+
+def _taylor(k: int, shift: float) -> np.ndarray:
+    """The matrix that takes a polynomial's constants, from the lowest power up, to those of the same
+    polynomial in x - shift."""
+    return np.array([[math.comb(j, i) * shift ** (j - i) if j >= i else 0.0 for j in range(k)] for i in range(k)])
 
 
 def _places(kind: str, of, cols: Sequence[np.ndarray]) -> np.ndarray:
@@ -361,12 +393,16 @@ def _places(kind: str, of, cols: Sequence[np.ndarray]) -> np.ndarray:
 
 
 def _middle(values: np.ndarray, weight: Optional[np.ndarray] = None) -> float:
-    """The mean, weighed where the weights are something."""
-    if weight is not None and np.all(np.isfinite(weight)) and np.max(weight) > 0:
-        weight = weight / np.max(weight)
-        return float(np.sum(weight * values) / np.sum(weight))
-    out = float(np.mean(values)) if len(values) else 0.0
-    return out if math.isfinite(out) else 0.0
+    """The mean of what is finite (1/x at x = 0 is not), weighed where the weights are something; and
+    without any the median, for with settings that double each time the mean lies where a decay from
+    the first of them is long dead."""
+    fine = np.isfinite(values)
+    if weight is not None:
+        weight = np.where(fine, weight, 0.0)
+        if np.all(np.isfinite(weight)) and np.max(weight, initial=0.0) > 0:
+            weight = weight / np.max(weight)
+            return float(np.sum(weight[fine] * values[fine]) / np.sum(weight[fine]))
+    return float(np.median(values[fine])) if np.any(fine) else 0.0
 
 
 def _as_float(v: float) -> Optional[float]:
@@ -377,8 +413,6 @@ def _as_float(v: float) -> Optional[float]:
 # =============================================================================
 # Metrics and diagnostics
 # =============================================================================
-
-
 
 def rmse(pred: np.ndarray, y: np.ndarray) -> float:
     pred = _real(pred, len(y))
@@ -406,15 +440,15 @@ def count_constants(expr: sympy.Expr) -> int:
 
 
 @functools.lru_cache(maxsize=1024)
-def _terms(expr: sympy.Expr, x_symbol: sympy.Symbol, logs: bool) -> Tuple[Tuple[sympy.Expr, ...], bool]:
-    """(a law's top-level terms, whether they are written about the middle of the data). Where x's
-    zero and unit were put is no matter of the law's, and it must not decide whether terms cancel:
+def _terms(expr: sympy.Expr, x_symbol: sympy.Symbol, logs: bool) -> Tuple[sympy.Expr, ...]:
+    """A law's top-level terms, written about the middle of the data. Where x's zero and unit were put
+    is no matter of the law's, and it must not decide whether terms cancel:
     a + b*x over calendar years, or a*log(x) + b with x in nanometres, is two large terms that leave
     a small one only because of how it is written. So logarithms are written with x in units of its
     geometric mean (`logs`: x is above zero), and a polynomial part about x's mean, a term a power.
     The terms are in x, in `about` (x less its mean) and in `inside` (x over its geometric mean)."""
     if x_symbol not in expr.free_symbols:
-        return (expr,), False
+        return (expr,)
     if logs and expr.has(sympy.log):
         expr = sympy.expand_mul(sympy.expand_log(expr.xreplace({x_symbol: _MIDDLE * _INSIDE}), force=True))
         expr = expr.xreplace({_INSIDE: x_symbol / _MIDDLE}) if not expr.has(sympy.log(_INSIDE)) else expr
@@ -427,7 +461,7 @@ def _terms(expr: sympy.Expr, x_symbol: sympy.Symbol, logs: bool) -> Tuple[Tuple[
     if polynomial != 0:
         about = sympy.Poly(sympy.expand(polynomial.xreplace({x_symbol: _ABOUT + _MEAN})), _ABOUT)
         out.extend(c * _ABOUT ** k for (k,), c in about.terms())
-    return tuple(out), True
+    return tuple(out)
 
 
 _INSIDE = sympy.Symbol("inside__", positive=True)
@@ -454,7 +488,7 @@ def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol:
         return float("nan")
     positive = bool(np.all(x > 0))
     try:
-        terms, _ = _terms(expr, x_symbol, positive)
+        terms = _terms(expr, x_symbol, positive)
     except Exception:
         terms = sympy.Add.make_args(expr)
     middle = float(np.exp(np.mean(np.log(x)))) if positive else 1.0
@@ -534,29 +568,6 @@ def _substitute(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], values:
     return param_expr.xreplace({s: sympy.Float(float(v)) for s, v in zip(symbols, values)})
 
 
-SPACES = ("linear", "log")
-
-
-def _check_space(space: str, y: np.ndarray) -> None:
-    if space not in SPACES:
-        raise ValueError(f"space must be one of {SPACES} (got {space!r})")
-    if space == "log" and not np.all(y > 0):
-        raise ValueError("a log-space fit needs every y > 0")
-
-
-def _point_weights(sigma, y: np.ndarray, space: str) -> np.ndarray:
-    """1/sigma per point, in the fit space (ones when sigma is None)."""
-    n = len(y)
-    if sigma is None:
-        return np.ones(n)
-    s = np.broadcast_to(np.asarray(sigma, dtype=np.float64), (n,)).astype(np.float64)
-    if not np.all(np.isfinite(s)) or np.any(s <= 0):
-        raise ValueError("sigma must be positive and finite for every point")
-    if space == "log":
-        s = s / y  # delta method: sd(log y) ~ sd(y) / y
-    return 1.0 / s
-
-
 def fitted_expression(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float],
                       x_symbol: sympy.Symbol = X) -> sympy.Expr:
     """The law with its constants in place, a polynomial expanded."""
@@ -567,111 +578,62 @@ def fitted_expression(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], p
 def cancels(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float], x: np.ndarray,
             y: np.ndarray, x_symbol: sympy.Symbol = X) -> bool:
     """Whether a fitted law owes its fit to large terms that cancel (module docstring)."""
-    ratio = cancellation_ratio(param_expr, x, y, x_symbol, symbols, params)
-    return not math.isnan(ratio) and ratio > ILL_CONDITIONED_RATIO
+    return cancellation_ratio(param_expr, x, y, x_symbol, symbols, params) > ILL_CONDITIONED_RATIO  # (NaN: no)
 
 
-def _fit_parametrized(
-    expr: sympy.Expr,
-    param_expr: sympy.Expr,
-    symbols: Sequence[sympy.Symbol],
-    p0: Sequence[float],
-    x: np.ndarray,
-    y: np.ndarray,
-    x_symbol: sympy.Symbol,
-    max_nfev: int,
-    bound: Optional[float],
-    variant: str,
-    sigma=None,
-    space: str = "linear",
-) -> RefineResult:
+def _fit_parametrized(expr: sympy.Expr, param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol],
+                      p0: Sequence[float], x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol, max_nfev: int,
+                      bound: Optional[float], variant: str) -> RefineResult:
     """Least-squares fit of `param_expr`'s `symbols`, starting from `p0`; `expr` is the
     unfitted expression reported when the fit fails or does not improve."""
-    n = len(y)
-    symbols, p0 = list(symbols), [float(v) for v in p0]
-    weights = _point_weights(sigma, y, space)
-    with np.errstate(all="ignore"):
-        target = np.log(y) if space == "log" else y
-    base = dict(variant=variant, param_expression=param_expr, param_symbols=symbols,
-                space=space, weighted=sigma is not None)
+    symbols, p0, ones = list(symbols), [float(v) for v in p0], np.ones(len(y))
+
+    def scaled(law):
+        return on_scale(law.value, law.slopes, y, ones)
 
     try:
         # (`bound` is a limit on the constants as they stand)
         law = Inside(param_expr, symbols, (x_symbol,), [x], leave=() if bound is None else tuple(symbols))
-        law = law.where_seen(on_scale(law.value, law.slopes, target, weights, space)[1](law.inner(p0)))
-    except Exception as exc:  # pragma: no cover - defensive
-        return RefineResult(expression=expr, message=f"could not compile: {exc}", **base)
+        law = law.where_seen(p0, lambda law: scaled(law)[1])
+        residuals, slopes = scaled(law)
+        start = law.value(law.inner(p0))
+    except Exception as exc:
+        return RefineResult(expression=expr, message=f"could not compile: {exc}", variant=variant)
+    rmse0 = rmse(start, y)
 
-    def inside(params: Sequence[float]) -> np.ndarray:
-        try:
-            return law.value(params)
-        except Exception:
-            return np.full(n, np.nan)
-
-    def predict(params: Sequence[float]) -> np.ndarray:
-        return inside(law.inner(params))
-
-    inner_residuals, slopes = on_scale(inside, law.slopes, target, weights, space)
-
-    def fit_residuals(params: Sequence[float]) -> np.ndarray:
-        return inner_residuals(law.inner(params))
-
-    def fit_rms(params: Sequence[float]) -> float:
-        res = fit_residuals(params)
-        if not np.all(np.isfinite(res)):
-            return float("inf")
-        return float(np.sqrt(np.mean(res ** 2)))
-
-    def finish(expression, params, rmse0, rmse1, r2, improved, message, converged=True) -> RefineResult:
-        res = RefineResult(expression=expression, parameters=[float(v) for v in params],
-                           rmse_initial=rmse0, rmse=rmse1, r2=r2, improved=improved,
-                           message=message, **base)
-        res.fit_rms = fit_rms(params)
-        res.n_constants = count_constants(expression)
-        res.max_abs_parameter = float(np.max(np.abs(params))) if len(params) else float("nan")
-        res.condition_number = condition_number(slopes(law.inner(params))) if len(params) else float("nan")
+    def finish(message, expression=expr, params=p0, curve=start, improved=False, converged=True) -> RefineResult:
+        res = RefineResult(expression=expression, parameters=[float(v) for v in params], rmse_initial=rmse0,
+                           rmse=rmse(curve, y), r2=r_squared(curve, y), improved=improved, message=message,
+                           n_constants=count_constants(expression), variant=variant)
+        if len(params):
+            res.max_abs_parameter = float(np.max(np.abs(params)))
+            res.condition_number = condition_number(slopes(law.inner(params)))
         res.cancellation_ratio = cancellation_ratio(param_expr, x, y, x_symbol, symbols, params)
-        at_bound = bound is not None and len(params) and res.max_abs_parameter >= bound * (1 - 1e-6)
-        res.ill_conditioned = bool(
-            (not math.isnan(res.cancellation_ratio) and res.cancellation_ratio > ILL_CONDITIONED_RATIO)
-            or at_bound
-            or not converged
-            or (not math.isnan(res.condition_number) and res.condition_number > TOLD_APART)
-        )
+        at_bound = bound is not None and res.max_abs_parameter >= bound * (1 - 1e-6)
+        res.ill_conditioned = bool(res.cancellation_ratio > ILL_CONDITIONED_RATIO or at_bound or not converged
+                                   or res.condition_number > TOLD_APART)
         return res
 
-    pred0 = predict(p0)
-    rmse0 = rmse(pred0, y)
-    r2_0 = r_squared(pred0, y)
-    cost0 = fit_rms(p0)
-
     if not symbols:
-        return finish(expr, p0, rmse0, rmse0, r2_0, False, "no free constants")
-    if cost0 == 0.0:
-        return finish(expr, p0, rmse0, rmse0, r2_0, False, "already exact")
-
+        return finish("no free constants")
+    if rmse0 == 0.0:
+        return finish("already exact")
     p_start = np.asarray(p0, dtype=np.float64)
     if bound is not None:
         p_start = np.clip(p_start, -bound * (1 - 1e-9), bound * (1 - 1e-9))
     try:
-        sol = minimise(inner_residuals, law.inner(p_start), slopes, size=data_size(target, weights),
-                       max_nfev=max_nfev, bound=bound)
+        sol = minimise(residuals, law.inner(p_start), slopes, size=data_size(y, ones), max_nfev=max_nfev, bound=bound)
     except Exception as exc:
-        return finish(expr, p0, rmse0, rmse0, r2_0, False, f"optimiser failed: {exc}")
-
+        return finish(f"optimiser failed: {exc}")
     doubt = "" if sol.converged else f"; {sol.message}"
-    found = law.outer(sol.params)
-    cost1 = fit_rms(found)
-    if not np.isfinite(cost1) or cost1 >= cost0 * (1 - 1e-9):
-        return finish(expr, p0, rmse0, rmse0, r2_0, False,
-                      f"fit did not improve on predicted constants{doubt}", sol.converged)
+    found, curve = law.outer(sol.params), law.value(sol.params)
+    if not rmse(curve, y) < rmse0 * (1 - 1e-9):
+        return finish(f"fit did not improve on predicted constants{doubt}", converged=sol.converged)
     try:
         refined = fitted_expression(param_expr, symbols, found, x_symbol)
     except Exception as exc:
-        return finish(expr, p0, rmse0, rmse0, r2_0, False, f"could not substitute fitted constants: {exc}")
-    pred1 = predict(found)
-    return finish(refined, found, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
-                  f"constants refitted by least squares{doubt}", sol.converged)
+        return finish(f"could not substitute fitted constants: {exc}")
+    return finish(f"constants refitted by least squares{doubt}", refined, found, curve, True, sol.converged)
 
 
 def _refine_variant(
@@ -682,8 +644,6 @@ def _refine_variant(
     max_nfev: int,
     wrap: bool,
     bound: Optional[float],
-    sigma=None,
-    space: str = "linear",
 ) -> Optional[RefineResult]:
     """One least-squares fit of `expr`, optionally wrapped as A*expr + B. None if the wrap adds nothing."""
     try:
@@ -706,8 +666,7 @@ def _refine_variant(
             return None
         variant = "affine"
 
-    return _fit_parametrized(expr, param_expr, symbols, p0, x, y, x_symbol, max_nfev, bound,
-                             variant, sigma, space)
+    return _fit_parametrized(expr, param_expr, symbols, p0, x, y, x_symbol, max_nfev, bound, variant)
 
 
 def refine_expression(
@@ -718,8 +677,6 @@ def refine_expression(
     max_nfev: int = 2000,
     affine_wrapper: bool = False,
     bound: Optional[float] = None,
-    sigma=None,
-    space: str = "linear",
 ) -> RefineResult:
     """
     Fit all Float literals of `expr` to (x, y) by least squares.
@@ -733,23 +690,19 @@ def refine_expression(
     normalised coordinates, where legitimate constants are small; it is a
     guard against runaway values, not the degeneracy check (that is the
     cancellation ratio).
-
-    `sigma` (one value, or one per point) weights the residuals; `space="log"`
-    fits log(expr) to log(y). See the module docstring.
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
-    _check_space(space, y)
 
     results: List[RefineResult] = []
     for wrap in ([False, True] if affine_wrapper else [False]):
-        res = _refine_variant(expr, x, y, x_symbol, max_nfev, wrap, bound, sigma, space)
+        res = _refine_variant(expr, x, y, x_symbol, max_nfev, wrap, bound)
         if res is not None:
             results.append(res)
 
     sound = [r for r in results if not r.ill_conditioned]
     pool = sound or results
-    best = min(pool, key=lambda r: r.fit_rms if np.isfinite(r.fit_rms) else float("inf"))
+    best = min(pool, key=lambda r: r.rmse if np.isfinite(r.rmse) else float("inf"))
     others = [r for r in results if r is not best]
     if others:
         best.note = "; ".join(
@@ -757,38 +710,6 @@ def refine_expression(
             f" (r2={r.r2:.4f}, rmse={r.rmse:.3g})" for r in others
         )
     return best
-
-
-def refine_parametrized(
-    param_expr: sympy.Expr,
-    symbols: Sequence[sympy.Symbol],
-    p0: Sequence[float],
-    x: np.ndarray,
-    y: np.ndarray,
-    x_symbol: sympy.Symbol = X,
-    sigma=None,
-    space: str = "linear",
-    max_nfev: int = 2000,
-    bound: Optional[float] = None,
-) -> RefineResult:
-    """
-    Fit a model written with named parameters, `param_expr` in `x_symbol` and
-    `symbols`, starting from `p0`.
-
-    The same least squares as refine_expression, for templates whose constants
-    must keep their names and their places: SymPy rewrites Float literals as it
-    builds an expression (2.0*(x - 0.5) becomes 2.0*x - 1.0, and 0.0 + x
-    becomes x, losing a free constant), but never a Symbol.
-    """
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    _check_space(space, y)
-    symbols = list(symbols)
-    if len(symbols) != len(p0):
-        raise ValueError(f"{len(symbols)} parameters but {len(p0)} starting values")
-    start = param_expr.xreplace({s: sympy.Float(float(v)) for s, v in zip(symbols, p0)})
-    return _fit_parametrized(start, param_expr, symbols, p0, x, y, x_symbol, max_nfev, bound,
-                             "template", sigma, space)
 
 
 # =============================================================================

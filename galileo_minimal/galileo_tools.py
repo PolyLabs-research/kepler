@@ -61,6 +61,7 @@ from features import (
     compute_multivariate_features,
 )
 from expression import (
+    X,
     ExpressionParseError,
     curve_to_string,
     expression_to_string,
@@ -75,6 +76,7 @@ from expression import (
 from normalize import fit_normalization
 from refine import (
     cancellation_ratio,
+    compile_numpy,
     count_constants,
     r_squared,
     refine_ar,
@@ -956,7 +958,8 @@ class GalileoTools:
                 else:
                     out["fit"] = self._fit_metrics(expr_n, x_n, y_n, y_scale)
                 readable = prune_small_terms(norm.readable_inverse(expr_n), x_arr, float(np.max(np.abs(y_arr))))
-                out["equation"] = curve_to_string(readable, x_arr)
+                fitted = np.broadcast_to(norm.inverse_y(compile_numpy((X,), expr_n)(x_n)), x_arr.shape)
+                out["equation"] = curve_to_string(readable, x_arr, fitted, norm.readable_inverse(expr_n, about=True))
                 out["equation_normalized"] = expression_to_string(expr_n)
 
             elif domain == "timeseries":
@@ -1070,7 +1073,7 @@ class GalileoTools:
             # Beside how far y ranges, or beside y itself where it does not range.
             y_range, largest = float(np.ptp(y_observed)), float(np.max(np.abs(y_observed)))
             beside = y_range if y_range > 1e-12 * largest else largest
-            relative_error = rmse / beside if beside > 0 else (0.0 if rmse == 0 else np.inf)
+            relative_error = rmse / beside if beside > 0 else (0.0 if rmse < 1e-12 else np.inf)
             
             # Determine match
             match = relative_error < tolerance

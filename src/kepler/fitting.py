@@ -51,10 +51,12 @@ variables names them as in the dict; its Float literals are the constants.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
+import itertools
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import sympy
@@ -67,15 +69,17 @@ from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
     Inside,
-    _check_space,
-    _point_weights,
     cancels,
     fitted_expression,
     gradient_fn,
     parametrize,
     r_squared,
 )
-from kepler.solve import covariance, data_size, least_sum, lengths, minimise, on_scale, out_of_reach
+from kepler.solve import (REACH, TOLD_APART, condition_number, data_size, least_sum, lengths, limits, minimise,
+                          on_scale, out_of_reach, settled, spread)
+
+SECOND_TRY = 200  # evaluations that a fit which would be refused gets from each other start
+WIDE = 3.0  # an error of more than this on the log (logit) scale is told on the rate's own
 
 Skeleton = Union[str, sympy.Expr, Law]
 XData = Union[Sequence[float], np.ndarray, Mapping[str, Sequence[float]]]
@@ -138,9 +142,12 @@ class Fit:
     # (exposure) per run and pooled proportion, from which the dispersion's own sampling
     # distribution is simulated in held-out tests.
     dispersion_design: Optional[Dict[str, Any]] = None
-    # Where the middle of the data was, for a law with a power or an exponential of x in it
-    # (kepler.refine.Inside): intervals() goes by it.
+    # Where the middle of the data was, for a law with a power, an exponential or a polynomial of x
+    # in it (kepler.refine.Inside): intervals() goes by it.
     middles: Tuple[float, ...] = ()
+    # R, with the covariance R R^T: a curve's error worked out from it keeps the digits that the
+    # covariance loses (a straight line over an hour of Unix seconds). Used while the two agree.
+    spread: Optional[np.ndarray] = field(default=None, repr=False)
 
     @property
     def n_constants(self) -> int:
@@ -284,8 +291,27 @@ def _resolve_law(skeleton: Skeleton) -> Optional[Law]:
 # Fit
 # =============================================================================
 
+SPACES = ("linear", "log")
 
-_gradient_fn = gradient_fn  # its old name, which kepler.joint and kepler.design know
+
+def _check_space(space: str, y: np.ndarray) -> None:
+    if space not in SPACES:
+        raise ValueError(f"space must be one of {SPACES} (got {space!r})")
+    if space == "log" and not np.all(y > 0):
+        raise ValueError("a log-space fit needs every y > 0")
+
+
+def _point_weights(sigma, y: np.ndarray, space: str) -> np.ndarray:
+    """1/sigma per point, in the fit space (ones when sigma is None)."""
+    n = len(y)
+    if sigma is None:
+        return np.ones(n)
+    s = np.broadcast_to(np.asarray(sigma, dtype=np.float64), (n,)).astype(np.float64)
+    if not np.all(np.isfinite(s)) or np.any(s <= 0):
+        raise ValueError("sigma must be positive and finite for every point")
+    if space == "log":
+        s = s / y  # delta method: sd(log y) ~ sd(y) / y
+    return 1.0 / s
 
 
 def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
@@ -362,10 +388,12 @@ def _template(skeleton: Skeleton, law: Optional[Law], variables: Tuple[str, ...]
     return name, formula, param_expr, list(symbols), starts, problem
 
 
-def _nearest(starts: Sequence[Sequence[float]], amiss: Callable[[Sequence[float]], float]) -> List[float]:
-    """The start with the least `amiss`, by the measure the fit goes by; the first where none is finite."""
+def _in_order(starts: Sequence[Sequence[float]], amiss: Callable[[Sequence[float]], float]) -> List[List[float]]:
+    """The starts with the least `amiss`, by the measure the fit goes by, first."""
+    if len(starts) < 2:
+        return [list(p) for p in starts]
     found = [float(amiss(p)) for p in starts]
-    return list(starts[int(np.argmin([v if math.isfinite(v) else math.inf for v in found]))])
+    return [list(starts[i]) for i in np.argsort([v if math.isfinite(v) else math.inf for v in found], kind="stable")]
 
 
 def _with_values(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float]) -> sympy.Expr:
@@ -471,7 +499,7 @@ def fit(
                        variables=variables)
 
     params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space, starts,
-                                          max_nfev)
+                                          max_nfev, literal=law is None)
     expression = _with_values(param_expr, symbols, params)
     if variables == ("x",) and p0 is None:
         # A law of one variable, from its own start: written for people, and looked at for large
@@ -540,21 +568,93 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
     return parts(inner)[1]
 
 
-def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev):
+def _other_literals(param_expr, symbols, variables, cols, y, weights, space, start, amiss) -> List[List[float]]:
+    """Further starts for an equation whose own literals led nowhere (`amiss`: the measure the fit goes
+    by): the one or two constants that it is not linear in at those literals, times a factor of
+    either sign, and the rest by least squares. The three best."""
+    linear: List[sympy.Symbol] = []
+    for s in symbols:
+        if not sympy.diff(param_expr, s).free_symbols & {s, *linear}:
+            linear.append(s)
+    at, bent = [[i for i, s in enumerate(symbols) if (s in linear) == kind] for kind in (True, False)]
+    if not at or not 1 <= len(bent) <= 2:
+        return []
+    value, grad = gradient_fn(param_expr, symbols, _variable_symbols(variables))
+    # (in log space every y counts by its own size)
+    count = weights / np.abs(y) if space == "log" else weights
+    found = []
+    for factors in itertools.product([f * sign for f in _FACTORS for sign in (1.0, -1.0)], repeat=len(bent)):
+        p = np.array(start, dtype=np.float64)
+        p[bent] *= factors
+        p[at] = 0.0
+        with np.errstate(all="ignore"):
+            columns = grad(cols, p)[:, at] * count[:, None]
+            rest = (y - value(cols, p)) * count
+            size = lengths(columns)
+            if not (np.all(np.isfinite(columns)) and np.all(np.isfinite(rest)) and np.all(size > 0)):
+                continue
+            p[at] = np.linalg.lstsq(columns / size, rest, rcond=None)[0] / size
+            found.append((float(amiss(p)), len(found), p.tolist()))
+    return [p for total, _, p in sorted(found)[:3] if math.isfinite(total)]
+
+
+_FACTORS = (1.0, 0.1, 10.0, 0.01, 100.0, 0.3, 3.0, 0.03, 30.0)
+
+
+def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev, literal=False):
     """Weighted least squares for any number of variables, from the best of `starts`: (constants, not
-    converged, message)."""
-    law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+    converged, message). A fit that would be refused is tried again, for a while: from the other
+    starts, and with the law written about the plain middle of the data, or as the caller wrote it;
+    and where the start was an equation's own numbers (`literal`), from others beside them. Two
+    decays that end with one rate, and a relaxation that ran off to a straight line, are mostly found
+    so."""
+    plain = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     target = np.log(y) if space == "log" else y
-    residuals, slopes = on_scale(law.value, law.slopes, target, weights, space)
     size = data_size(target, weights)
-    start = _nearest(starts, lambda p: np.sum((residuals(law.inner(p)) / size) ** 2)) if len(starts) > 1 else starts[0]
-    law = law.where_seen(slopes(law.inner(start)))
-    residuals, slopes = on_scale(law.value, law.slopes, target, weights, space)
+
+    def scaled(law):
+        return on_scale(law.value, law.slopes, target, weights, space)
+
+    def amiss(p):
+        return np.sum((scaled(plain)[0](plain.inner(p)) / size) ** 2)
+
+    def seen(start):
+        return plain.where_seen(start, lambda law: scaled(law)[1])
+
+    def attempt(law, start, most):
+        """(what is left, whether it settled and its constants are told apart, constants, Solution)"""
+        residuals, slopes = scaled(law)
+        sol = minimise(residuals, law.inner(start), slopes, size=size, max_nfev=most)
+        total = float(np.sum((residuals(sol.params) / size) ** 2))
+        fine = sol.converged and condition_number(sol.slopes) <= TOLD_APART
+        return total if math.isfinite(total) else math.inf, fine, law.outer(sol.params), sol
+
+    starts = _in_order(starts, amiss)
     try:
-        sol = minimise(residuals, law.inner(start), slopes, size=size, max_nfev=max_nfev)
+        best = attempt(seen(starts[0]), starts[0], max_nfev)
     except Exception as exc:  # scipy raises on a start that is not finite
-        return [float(v) for v in start], True, f"optimiser failed: {exc}"
-    return [float(v) for v in law.outer(sol.params)], not sol.converged, sol.message
+        return [float(v) for v in starts[0]], True, f"optimiser failed: {exc}"
+
+    def again(best, others):
+        for law, start in others:
+            try:
+                one = attempt(law, start, min(max_nfev, SECOND_TRY))
+                if one[0] < best[0] * (1.0 - 1e-6) and not one[1]:
+                    one = attempt(law, one[2], max_nfev)
+            except Exception:
+                continue
+            if one[0] < best[0] * (1.0 - 1e-6) or (one[1] and not best[1] and one[0] <= best[0] * (1.0 + 1e-6)):
+                best = one
+        return best
+
+    if not best[1]:
+        best = again(best, [(seen(p), p) for p in starts[1:]] + (
+            [(plain, starts[0]), (plain.as_it_stands(), starts[0])] if plain.shifts else []))
+    if not best[1] and literal:
+        best = again(best, [(seen(p), p) for p in _other_literals(param_expr, symbols, variables, cols, y, weights,
+                                                                  space, starts[0], amiss)])
+    _, _, params, sol = best
+    return [float(v) for v in params], not sol.converged, sol.message
 
 
 OPEN = "constants not identifiable from these data"
@@ -562,30 +662,98 @@ UNHELD = ("a constant is too large or too small to be held with its error where 
           "another unit, or from nearer the data")
 
 
-def _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2):
-    """(the constants' covariance for a variance s2 of the weighted residuals, "" or why it cannot be
-    given (OPEN, UNHELD), the middles it was worked out about): judged and worked out with the law
-    written about the middle of the data (kepler.refine.Inside), so that neither hangs on the unit of
-    x, and turned back."""
-    law = Inside(param_expr, symbols, _variable_symbols(variables), cols)
-    _, slopes = on_scale(law.value, law.slopes, target, weights, space)
-    inner = law.inner(params)
-    cov, singular = covariance(slopes(inner), s2)
-    if singular:
-        return cov, OPEN, law.shifts
-    turn = law.turn(params)
+def _needed(target: np.ndarray, weights: np.ndarray, rss: float, k: int, known: bool, none: float) -> bool:
+    """Whether a law of k constants is worth its constants beside one value for all rows, by six BIC
+    points. A constant at its limit is only spoken of then: at the end of every law there is one that
+    does not vary."""
+    w2 = weights ** 2
+    apart = float(np.sum(w2 * (target - np.sum(w2 * target) / np.sum(w2)) ** 2))
+    n = len(target)
+    gain = apart - rss if known else n * math.log(max(apart, none) / max(rss, none))
+    return gain > (k - 1) * math.log(max(n, 2)) + 6.0
+
+
+def _shapeless(slopes, inner: np.ndarray, errors: np.ndarray) -> bool:
+    """Whether some constant is only there through a term that may as well be nothing: with every
+    constant that is within its error of 0 put at 0, the law no longer moves with it."""
+    there = np.where(np.abs(inner) <= 3.0 * errors, 0.0, inner)
     with np.errstate(all="ignore"):
-        out = turn @ cov @ turn.T
+        here, then = lengths(slopes(inner)), lengths(slopes(there))
+    return bool(np.any(np.isfinite(then) & (then <= 1e-9 * here) & (here > 0)))
+
+
+def _between(cols: Sequence[np.ndarray]) -> Optional[List[np.ndarray]]:
+    """Places between the settings of a law of one variable: across each gap, and closer and closer to
+    both its ends, for a decay may be over a millionth of the way to the second setting."""
+    xs = np.unique(cols[0])
+    if len(cols) != 1 or len(xs) < 2:
+        return None
+    near = 10.0 ** -np.arange(1.0, 10.0)
+    gap = np.diff(xs)[:, None]
+    return [np.concatenate([(xs[:-1, None] + gap * np.concatenate([near, np.linspace(0.2, 0.8, 7)])).ravel(),
+                            (xs[1:, None] - gap * near).ravel()])]
+
+
+def _judged(slopes, inner, s2: float, needed: bool, between=None) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """What the data say of a law's constants `inner`, from its slopes there (a function of the
+    constants, in units of one row's error over the root of s2): (R, with their covariance R R^T;
+    which of them the data only bound, the law being at its limit in them: kepler.solve), or None
+    where they cannot be told apart. A limit is spoken of where the law is `needed`, and where it
+    does something `between` the settings (the slopes there): a step has to lie somewhere, but the
+    fall of a window that has not begun by the last setting is no part of what was seen."""
+    k, here, error = len(inner), slopes(inner), math.sqrt(s2)
+    root = spread(here, s2)
+    if root is not None and not out_of_reach(slopes, inner, lengths(root.T)):
+        return root, np.zeros(k, dtype=bool)
+    if not needed or between is None or not np.all(np.isfinite(here)):
+        return None
+
+    def far(known):
+        errors = lengths(known.T)
+        return out_of_reach(slopes, inner, np.where(errors > 0, errors, np.inf))
+
+    known, lost = limits(slopes, inner, here, error, far)
+    there = between(inner)
+    if not known.shape[1] or not lost.shape[1] or any(settled(between, inner, there, d, error) for d in lost.T):
+        return None
+    with np.errstate(all="ignore"):
+        wide = np.minimum(error / lengths(here @ lost), REACH / np.max(np.abs(lost) / np.abs(inner)[:, None], axis=0))
+        root = np.column_stack([known, lost * wide])
+        return root, lengths((lost * wide).T) > np.abs(inner)
+
+
+def _only_bound(symbols, limit) -> str:
+    names = [str(s) for s, at_limit in zip(symbols, limit) if at_limit]
+    return f"the data only bound {', '.join(names)}: the curve is at its limit there" if names else ""
+
+
+def _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2, needed=False, flat=False):
+    """(the constants' covariance for a variance s2 of the weighted residuals; "" or why it cannot be
+    given (OPEN, UNHELD); the middles it was worked out about; R, with the covariance R R^T; a word on
+    constants that the data only bound): judged (_judged) and worked out with the law written about
+    where its amplitudes are seen (kepler.refine.Inside), so that neither hangs on the unit of x, and
+    turned back. `flat`: the data do not vary, and what they say of the shape of a term is nothing."""
+    law, k, places = Inside(param_expr, symbols, _variable_symbols(variables), cols), len(symbols), _between(cols)
+    law = law.where_seen(params, lambda law: on_scale(law.value, law.slopes, target, weights, space)[1])
+    between = None if places is None else on_scale(
+        lambda p: law.value_at(places, p), lambda p: law.slopes_at(places, p), 0.0,
+        np.full(len(places[0]), float(np.median(weights))), space)[1]
+    slopes, inner = on_scale(law.value, law.slopes, target, weights, space)[1], law.inner(params)
+    told = _judged(slopes, inner, s2, needed, between)
+    if told is None or (flat and _shapeless(slopes, inner, lengths(told[0].T))):
+        return np.full((k, k), np.inf), OPEN, law.shifts, None, ""
+    with np.errstate(all="ignore"):
+        root = law.turn(params) @ told[0]
+        out = root @ root.T
     if not np.all(np.isfinite(out)) or (s2 > 0 and np.any(np.diag(out) <= 0)):
-        return np.full_like(out, np.inf), UNHELD, law.shifts
-    return out, OPEN if out_of_reach(slopes, inner, np.sqrt(np.diag(cov))) else "", law.shifts
+        return np.full((k, k), np.inf), UNHELD, law.shifts, None, ""
+    return out, "", law.shifts, root, _only_bound(symbols, told[1])
 
 
 def _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y, weights,
                       space, weighted, absolute_sigma, inflate, ill, message) -> Fit:
     n = len(y)
-    value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
-    f = value(cols, params)
+    f = gradient_fn(param_expr, symbols, _variable_symbols(variables))[0](cols, params)
     target = np.log(y) if space == "log" else y
     with np.errstate(all="ignore"):
         f_space = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan) if space == "log" else f
@@ -607,14 +775,17 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
 
     k = len(params)
     dof = n - k
-    if weighted and absolute_sigma:
-        s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
-    else:
-        s2 = rss / dof if dof > 0 else math.inf
-    cov, why, middles = _errors(param_expr, symbols, variables, cols, params, target, weights, space, s2)
-    stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
     # Known errors: -2 ln L is the chi-square. Unknown error size, profiled out: n ln(RSS / n).
     known = weighted and absolute_sigma
+    if known:
+        s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
+    else:  # (and never less than what rounding leaves: 0.25 is not known better than y is written)
+        s2 = max(rss, none) / dof if dof > 0 else math.inf
+    needed = _needed(target, weights, rss, k, known, none)
+    cov, why, middles, root, bound = _errors(param_expr, symbols, variables, cols, params, target, weights, space,
+                                             s2, needed, flat=ss_tot <= none)
+    stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
+    message += f"; {bound}" if bound else ""
     neg2 = rss if known else float(n * math.log(max(rss, none) / n))
     bic, aicc = information(neg2, n, k)
 
@@ -624,7 +795,7 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
         covariance=cov, n=n, rmse=float(np.sqrt(np.mean((f - y) ** 2))), r2=float(r_squared(f, y)), rss=rss,
         r2_fit=float(r2_fit), bic=bic, space=space, weighted=weighted, absolute_sigma=absolute_sigma,
         ill_conditioned=bool(ill or why), success=True, message=message + (f"; {why}" if why else ""),
-        middles=middles,
+        middles=middles, spread=root,
         param_expression=param_expr, param_symbols=tuple(symbols), error_scale=float(s2),
         inflate=bool(inflate and known), neg2loglik=neg2, n_obs=n, aicc=aicc, variables=tuple(variables),
     )
@@ -649,32 +820,58 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
     n = len(lik)
     name, formula, param_expr, symbols, starts, problem = _template(skeleton, law, variables, cols,
                                                                     lik.observed(), p0)
-    start = starts[0]
     if problem:
-        return _failed(name, formula, n, "linear", True, True, problem, param_expr, symbols, start,
+        return _failed(name, formula, n, "linear", True, True, problem, param_expr, symbols, starts[0],
                        likelihood=lik.name, variables=variables, link=lik.link)
-    law_inside = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+    plain = Inside(param_expr, symbols, _variable_symbols(variables), cols)
+
+    def weighed(law):
+        return lambda p: np.sqrt(lik.weight(law.value(p), lik.extra_initial()))[:, None] * law.slopes(p)
+
+    def seen(start):
+        return plain.where_seen(start, weighed)
+
+    def attempt(law, start, most, again=True):
+        return law, maximise(Model(law.value, law.slopes), lik, law.inner(start), max_iter=most, again=again)
+
+    # As in _least_squares: a fit that would be refused is tried again from elsewhere.
     with np.errstate(all="ignore"):
-        if len(starts) > 1:
-            start = _nearest(starts, lambda p: lik.nll(law_inside.value(law_inside.inner(p)), lik.extra_initial()))
-        at = law_inside.inner(start)
-        first = law_inside.value(at)
-        seen = np.sqrt(lik.weight(first, lik.extra_initial()))
-        law_inside = law_inside.where_seen(seen[:, None] * law_inside.slopes(at))
-    model = Model(law_inside.value, law_inside.slopes)
-    sol = maximise(model, lik, law_inside.inner(start), max_iter=max_nfev)
+        starts = _in_order(starts, lambda p: lik.nll(plain.value(plain.inner(p)), lik.extra_initial()))
+    law_inside, sol = attempt(seen(starts[0]), starts[0], max_nfev)
+    if not sol.converged or sol.singular:
+        others = [(seen(p), p) for p in starts[1:]]
+        if plain.shifts:
+            others += [(plain, starts[0]), (plain.as_it_stands(), starts[0])]
+        for law, start in others:
+            _, one = attempt(law, start, SECOND_TRY, again=False)
+            nearer = 1e-6 * max(lik.n_obs, 1)
+            if one.nll < sol.nll - nearer or (one.converged and not one.singular and one.nll < sol.nll + nearer
+                                              and (sol.singular or not sol.converged)):
+                law_inside, sol = law, one
     if not math.isfinite(sol.nll):
-        return _failed(name, formula, n, "linear", True, True, sol.message, param_expr, symbols, start,
+        return _failed(name, formula, n, "linear", True, True, sol.message, param_expr, symbols, starts[0],
                        likelihood=lik.name, variables=variables, link=lik.link)
+    model = Model(law_inside.value, law_inside.slopes)
 
     k = len(symbols)
+    null, bound = _null_nll(lik), ""
+    if sol.singular and sol.converged and not lik.extra_names:
+        with np.errstate(all="ignore"):
+            says = np.sqrt(lik.told(model.value(sol.params)))[:, None]
+            places = _between(cols)
+            usual = float(np.median(says))
+        needed = 2.0 * (null - sol.nll) > (k - 1) * math.log(max(lik.n_obs, 2)) + 6.0
+        told = _judged(lambda p: says * model.jacobian(p), sol.params, 1.0, needed,
+                       None if places is None else lambda p: usual * law_inside.slopes_at(places, p))
+        if told is not None:
+            sol = dataclasses.replace(sol, covariance=told[0] @ told[0].T, singular=False)
+            bound = _only_bound(symbols, told[1])
     params = [float(v) for v in law_inside.outer(sol.params)]
     turn = np.eye(k + len(sol.extra))
     turn[:k, :k] = law_inside.turn(params)
     mu = model.value(sol.params)
     nll = sol.nll
     saturated = lik.saturated()
-    null = _null_nll(lik)
     if saturated is not None:
         deviance = max(0.0, 2.0 * (nll - saturated))
         null_deviance = max(0.0, 2.0 * (null - saturated))
@@ -689,8 +886,14 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
         r2_fit = 1.0 - math.exp(min(700.0, 2.0 * (nll - null) / max(lik.n_obs, 1)))
     dof = n - k
     scale = max(1.0, deviance / dof) if inflate and math.isfinite(deviance) and dof > 0 else 1.0
+    error_dof = None
+    if "log_spread" in lik.extra_names:
+        # The spread was found from the same times, and is too small by what the law took up of it: as
+        # for a least-squares fit, with a t of as many degrees of freedom as events are left.
+        error_dof = float(max(lik.n_events - k, 0))
+        scale = lik.n_events / error_dof if error_dof > 0 else math.inf
     with np.errstate(all="ignore"):
-        cov_full = sol.covariance * scale
+        cov_full = sol.covariance * scale if math.isfinite(scale) else np.full_like(sol.covariance, np.inf)
         cov_full = turn @ cov_full @ turn.T if np.all(np.isfinite(cov_full)) else cov_full
     cov = cov_full[:k, :k]
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
@@ -705,7 +908,9 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
         notes.append("every row is all successes or all failures and the law reproduces them: the data "
                      "only bound how sharp it is (perfect separation)")
     if sol.singular:
-        notes.append("constants not identifiable from these data")
+        notes.append(OPEN)
+    if bound:
+        notes.append(bound)
     unseen = getattr(lik, "n_events", 1) == 0  # the later the better, and no law is the best
     if unseen:
         notes.append("every time is only a lower bound: no event was seen")
@@ -725,7 +930,7 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
         param_expression=param_expr, param_symbols=tuple(symbols), error_scale=float(scale),
         inflate=bool(inflate), neg2loglik=2.0 * nll, n_obs=lik.n_obs, aicc=aicc, likelihood=lik.name,
         variables=tuple(variables), link=lik.link, nuisance=nuisance, nuisance_stderr=nuisance_stderr,
-        middles=law_inside.shifts,
+        middles=law_inside.shifts, error_dof=error_dof,
     )
 
 
@@ -755,7 +960,7 @@ def _link(fit_result: Fit) -> str:
 
 def _on_link(fit_result: Fit, cols: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(f, the law on its link scale, its gradient in the constants on that scale)."""
-    value, grad = _gradient_fn(fit_result.param_expression, fit_result.param_symbols,
+    value, grad = gradient_fn(fit_result.param_expression, fit_result.param_symbols,
                                _variable_symbols(fit_result.variables))
     params = list(fit_result.params)
     f = value(cols, params)
@@ -783,8 +988,18 @@ def predict_covariance(fit_result: Fit, x: XData) -> Tuple[np.ndarray, np.ndarra
         return np.full(m, np.nan), np.full((m, m), np.nan)
     _, centre, g = _on_link(fit_result, cols)
     with np.errstate(all="ignore"):
+        if _held(fit_result):
+            root = g @ fit_result.spread
+            return centre, root @ root.T
         cov = g @ fit_result.covariance @ g.T if fit_result.covariance.size else np.zeros((m, m))
     return centre, cov
+
+
+def _held(fit_result: Fit) -> bool:
+    """Whether the fit's covariance is still the one that its `spread` is the root of: a covariance
+    worked out from the runs (kepler.runs) takes its place."""
+    root = fit_result.spread
+    return root is not None and root.size > 0 and np.array_equal(root @ root.T, fit_result.covariance)
 
 
 def _quantile(fit_result: Fit, level: float) -> float:
@@ -832,11 +1047,11 @@ def intervals(fit_result: Fit, level: float = 0.95) -> Dict[str, Tuple[float, fl
         if not (math.isfinite(value) and math.isfinite(error)):
             out[name] = (-math.inf, math.inf)
         elif log_scale and value > 0 and _proportional(fit_result.param_expression, symbol):
-            spread = q * error / value
+            apart = q * error / value
             # An amplitude the data barely pin down has an error many times its value, and
             # exp() cannot return the top of its interval: it has none.
-            high = value * math.exp(spread) if spread < 700.0 else math.inf
-            out[name] = (value * math.exp(-spread), high)
+            high = value * math.exp(apart) if apart < 700.0 else math.inf
+            out[name] = (value * math.exp(-apart), high)
         else:
             out[name] = carried.get(name, (value - q * error, value + q * error))
     return out
@@ -894,16 +1109,25 @@ def predict(fit_result: Fit, x: Union[float, XData], level: float = 0.95):
     f, centre, g = _on_link(fit_result, cols)
     cov = fit_result.covariance
     with np.errstate(all="ignore"):
-        var = np.einsum("ij,jk,ik->i", g, cov, g) if cov.size else np.zeros(m)
-        sd = np.sqrt(np.maximum(var, 0.0))
+        if _held(fit_result):
+            sd = lengths((g @ fit_result.spread).T)
+        else:
+            var = np.einsum("ij,jk,ik->i", g, cov, g) if cov.size else np.zeros(m)
+            sd = np.sqrt(np.maximum(var, 0.0))
     q = _quantile(fit_result, level)
-    link = _link(fit_result)
+    link, chance = _link(fit_result), fit_result.likelihood == "binomial"
     with np.errstate(all="ignore"):
         low, high = centre - q * sd, centre + q * sd
         if link == "log":
             low, high = np.exp(low), np.exp(high)
         elif link == "logit":
             low, high = 1.0 / (1.0 + np.exp(-low)), 1.0 / (1.0 + np.exp(-high))
+        if chance or fit_result.likelihood == "poisson":
+            # Next to nothing expected, give or take far more: the error of its log says nothing
+            # there, and the band is built on the rate's own scale (kepler.tallies).
+            own = q * sd * (f * (1.0 - f) if chance else f)
+            low = np.where(sd > WIDE, np.maximum(f - own, 0.0), low)
+            high = np.where(sd > WIDE, np.minimum(f + own, 1.0) if chance else f + own, high)
     if scalar:
         return float(f[0]), float(low[0]), float(high[0])
     return f, low, high

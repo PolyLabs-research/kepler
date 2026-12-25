@@ -143,7 +143,7 @@ def verify_equation(
     equation: Annotated[str, Field(description="Equation in x to test, SymPy syntax, e.g. '2.5*x**2 - 1.3*x + 0.7' or '20 + 80*exp(-0.25*(x - 2000))'.")],
     y: Y,
     x: X = None,
-    tolerance: Annotated[float, Field(description="Relative RMSE (RMSE / range of y) below which the equation counts as a match. Default 0.1.")] = 0.1,
+    tolerance: Annotated[float, Field(description="Relative RMSE (RMSE / range of y, or / y itself where it does not vary) below which the equation counts as a match. Default 0.1.")] = 0.1,
 ) -> Dict[str, Any]:
     """Check how well an equation reproduces the data.
 

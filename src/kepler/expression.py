@@ -28,6 +28,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import sympy
 from sympy import Symbol
+from sympy.parsing.sympy_parser import parse_expr
 
 X = Symbol("x")
 
@@ -447,27 +448,27 @@ def expression_to_string(expr: sympy.Expr, digits: int = 6) -> str:
     return str(round_floats(expr, digits))
 
 
-def curve_to_string(expr: sympy.Expr, x: np.ndarray, x_symbol: sympy.Symbol = X, share: float = 1e-4) -> str:
-    """expression_to_string() in six digits, or in as many as it takes for what is written to follow
-    the curve at `x` within `share` of its range: a parabola over calendar years, written about the
-    year 0, needs ten."""
-    x = np.asarray(x, dtype=np.float64)
-
-    def curve(e: sympy.Expr) -> np.ndarray:
-        with np.errstate(all="ignore"):
-            return np.broadcast_to(np.asarray(sympy.lambdify(x_symbol, e, modules="numpy")(x), dtype=np.float64), x.shape)
-
-    text = expression_to_string(expr)
-    try:
-        exact = curve(sympy.sympify(str(expr), locals={str(x_symbol): x_symbol}))
-        allowed = share * float(np.ptp(exact)) or share * float(np.max(np.abs(exact)))
-        for digits in range(6, 16):
-            text = expression_to_string(expr, digits)
-            if np.all(np.abs(curve(sympy.sympify(text, locals={str(x_symbol): x_symbol})) - exact) <= allowed):
-                break
-    except (TypeError, ValueError, NameError, sympy.SympifyError):
-        pass  # not something that can be read back and evaluated: six digits
-    return text
+def curve_to_string(expr: sympy.Expr, x: np.ndarray, curve: np.ndarray, about: Optional[sympy.Expr] = None,
+                    share: float = 1e-4) -> str:
+    """`expr` in six digits, or in as many as it takes for what is written, read back, to follow the
+    curve that it stands for (its values at `x`) within `share` of their range: a parabola over
+    calendar years, written about the year 0, needs ten. Where fifteen do not do, as for a cubic
+    over an hour of Unix seconds, it is `about` that is written, the same law about the data."""
+    x, curve = (np.asarray(v, dtype=np.float64) for v in (x, curve))
+    allowed = share * (float(np.ptp(curve)) or float(np.max(np.abs(curve))))
+    for form in (expr, about):
+        for digits in range(6, 16) if form is not None else ():
+            text = expression_to_string(form, digits)
+            try:
+                # (as it is written: folded, exp(-0.5*(x - 1990)) is 1e432*exp(-0.5*x))
+                read = sympy.lambdify(X, parse_expr(text, local_dict={X.name: X}, evaluate=False), modules="numpy")
+                with np.errstate(all="ignore"):
+                    off = np.abs(np.asarray(read(x), dtype=np.float64) - curve)
+            except (TypeError, ValueError, NameError, SyntaxError, AttributeError):
+                return expression_to_string(expr)  # not something that can be read back
+            if np.all(off <= allowed):
+                return text
+    return expression_to_string(expr)
 
 
 def _fmt(value: float, digits: int = 6) -> str:
@@ -490,7 +491,7 @@ def format_ode_equation(params: Dict[str, float], digits: int = 6) -> str:
     if params.get("order") == 1:
         return f"dx/dt = {_fmt(params['a'], digits)}*x"
     text = "x''"
-    if params["C1"] != 0.0:
+    if abs(params["C1"]) > 1e-12 * math.sqrt(abs(params["C2"])):  # (both are rates; less is rounding)
         text += _signed_term(params["C1"], "x'", digits)
     text += _signed_term(params["C2"], "x", digits)
     return text + " = 0"

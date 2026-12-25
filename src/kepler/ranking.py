@@ -17,7 +17,10 @@ GalileoTools instance:
     confident      the winner reaches R^2 >= min_r2, or it has no x in it (a
                    constant): R^2 measures the variation a law explains beyond
                    a constant, so it is 0 for the constant itself, which wins
-                   only when no richer law earns its extra constants
+                   only when no richer law earns its extra constants. And no law
+                   that was refused for its constants does better by more than
+                   the Occam window: then something is there that the winner
+                   does not have, and `note` says which law shows it
 
 BIC only compares fits of the same data: the same points, the same weights,
 the same space (linear or log) and the same likelihood (Fit.neg2loglik has a
@@ -226,6 +229,11 @@ def rank(
         note += f"; chosen over a richer law within the {occam_window:g}-point Occam window"
     if not confident:
         note = f"low confidence: {note}, below r2 = {min_r2:g}"
+    refused = [e for e in rest if e.bic is not None and e.fit.success and e.bic < best.bic - occam_window]
+    if refused:
+        confident = False
+        note = (f"low confidence: {note}; {refused[0].name} does better by {best.bic - refused[0].bic:.3g} BIC "
+                f"points, but was refused ({refused[0].reason})")
     if c > 1.0:
         note += f"; scatter {c:.2g}x the stated errors, so BIC differences are divided by {c:.2g}"
     return Ranking(ordered, best, note, confident, occam_window, min_r2, c)

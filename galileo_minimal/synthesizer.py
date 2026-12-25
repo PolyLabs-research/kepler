@@ -31,6 +31,7 @@ from scipy.integrate import odeint
 from typing import Tuple, Dict, List, Optional, Union
 import sympy
 from sympy import Symbol, sympify, lambdify, sin, cos, exp, log, sqrt, pi, E
+from sympy.parsing.sympy_parser import parse_expr
 
 
 class SynthesizerError(Exception):
@@ -227,8 +228,20 @@ class Synthesizer:
     def _compile(self, equation: str, variable: str = "x"):
         """Parse an equation string into a numpy-callable of one variable."""
         try:
-            expr = sympify(equation)
-            return lambdify(Symbol(variable), expr, modules=["numpy"])
+            folded = lambdify(Symbol(variable), sympify(equation), modules=["numpy"])
+
+            def value(x):
+                y = folded(x)
+                if np.all(np.isfinite(y)):
+                    return y
+                # exp(-0.5*(x - 1990)) folds into 1e432*exp(-0.5*x); as it is written it is finite
+                try:
+                    plain = lambdify(Symbol(variable), parse_expr(equation, evaluate=False), modules=["numpy"])(x)
+                except Exception:
+                    return y
+                return plain if np.all(np.isfinite(plain)) else y
+
+            return value
         except Exception as e:
             raise SynthesizerError(f"Failed to parse equation '{equation}': {e}")
 

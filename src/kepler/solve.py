@@ -33,6 +33,12 @@ What was found is judged without units as well, and the same for every fit:
                   law's slope in the constant carried over that distance, and where the slope is
                   another one altogether within a millionth of it (tau = 11 +- 1e59, for a term
                   that the data never see), the data do not reach the constant.
+    at its limit  a step sharper than the settings are apart fits the better the sharper it is, for
+                  ever, and a decay that is over before the second setting the faster. The curve is
+                  settled all the same, and so are the law's other constants. Such a constant, or a
+                  direction in which some go together (with one setting on the edge of the step its
+                  steepness times the distance to it is known, and neither of the two), is left out
+                  of the three questions above, and has an error far larger than itself (`limits`).
 """
 from __future__ import annotations
 
@@ -46,6 +52,7 @@ from scipy.optimize import least_squares
 CONVERGED = 1e-3
 TOLD_APART = 1e6
 REACH = 1e6
+SETTLED = 1e-2             # of a row's error: what a curve at its limit still moves by
 EXACT = 1e-9               # residuals below this share of the data's size are taken for rounding
 LOOSE = 1e-8               # the first pass's tolerances, on the sum of squares and on the step
 TOLERANCE = 1e-15          # the second's: just above double precision's epsilon
@@ -174,6 +181,53 @@ def _onto(slopes: np.ndarray, residuals: np.ndarray) -> Tuple[float, np.ndarray]
     return float(np.linalg.norm(along)), -(vt[keep].T @ (along / s[keep])) * whole / size
 
 
+def settled(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here: np.ndarray,
+            direction: np.ndarray, error: float) -> bool:
+    """Whether a law has run to its limit along a direction in its constants (module docstring):
+    before the curve had moved by a hundredth of `error`, one row's, its slope along the direction
+    would be another one altogether, so that is all that it has left to go. `here`: the slopes at
+    `params`."""
+    some = params != 0
+    with np.errstate(all="ignore"):
+        relative = float(np.max(np.abs(direction[some] / params[some]), initial=0.0))
+        own = here @ direction
+        length = float(lengths(own[:, None])[0])
+        if not (0 < relative < math.inf and math.isfinite(length)):
+            return False
+        step = 1e-5 / relative
+        there = np.asarray(slopes(params + step * direction), dtype=np.float64) @ direction
+        bend = float(lengths((there - own)[:, None])[0]) / step
+        return bool(length == 0 or (bend > 0 and length / bend <= SETTLED * error / length))
+
+
+def limits(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here: np.ndarray, error: float,
+           far: Callable[[np.ndarray], bool] = lambda known: False) -> Tuple[np.ndarray, np.ndarray]:
+    """(the directions in the constants that the rows settle, a column each, as long as one row's
+    error; the directions along which the law is at its limit): constants on their own first, and
+    then, of the others together, the direction that the rows tell the least of, while they cannot
+    tell it apart or `far` says of the errors that they are out of reach. No known directions where
+    one of those is not at a limit."""
+    k = len(params)
+    alone = [j for j in range(k) if settled(slopes, params, here, np.eye(k)[j], error)]
+    lost, rest = [np.eye(k)[j] for j in alone], [j for j in range(k) if j not in alone]
+    none = np.zeros((k, 0)), np.column_stack(lost) if lost else np.zeros((k, 0))
+    size = lengths(here[:, rest])
+    if not rest or len(here) < len(rest) or not np.all(size > 0) or not np.all(np.isfinite(here)):
+        return none
+    _, s, vt = np.linalg.svd(here[:, rest] / size, full_matrices=False)
+    along = np.zeros((k, len(rest)))
+    with np.errstate(all="ignore"):
+        along[rest] = vt.T / size[:, None]
+        for many in range(len(rest), 0, -1):
+            known = along[:, :many] / s[:many] * error
+            if s[0] <= TOLD_APART * s[many - 1] and not far(known):
+                return known, np.column_stack(lost) if lost else np.zeros((k, 0))
+            if not settled(slopes, params, here, along[:, many - 1], error):
+                return none
+            lost.append(along[:, many - 1])
+    return none
+
+
 def _natural(slopes: np.ndarray, params: np.ndarray) -> np.ndarray:
     """The change in each constant that moves the law by the data's size (root mean square over the
     rows); its own size where it moves nothing."""
@@ -186,7 +240,8 @@ def _natural(slopes: np.ndarray, params: np.ndarray) -> np.ndarray:
 def differences(residuals: Callable, sizes: Optional[Sequence[float]] = None) -> Callable:
     """Slopes by central differences, for residuals that have no exact ones. The step is a
     hundred-thousandth of the change that moves the residuals by about one, found from a first look
-    with steps of a millionth of each constant (of `sizes` where it is zero)."""
+    with steps of a millionth of each constant (of `sizes` where it is as good as zero: a millionth
+    of the 1e-17 that is left of a damping of 0 changes nothing)."""
     def at(p, steps):
         columns = []
         for j, h in enumerate(steps):
@@ -199,7 +254,10 @@ def differences(residuals: Callable, sizes: Optional[Sequence[float]] = None) ->
 
     def slopes(p):
         p = np.asarray(p, dtype=np.float64)
-        own = np.where(p != 0, np.abs(p), 1.0 if sizes is None else np.abs(np.asarray(sizes, dtype=np.float64)))
+        if sizes is None:
+            own = np.where(p != 0, np.abs(p), 1.0)
+        else:
+            own = np.maximum(np.abs(p), np.abs(np.asarray(sizes, dtype=np.float64)))
         first = at(p, 1e-6 * np.where(own > 0, own, 1.0))
         natural = _natural(np.where(np.isfinite(first), first, 0.0), p)
         return at(p, 1e-5 * np.maximum(natural, 1e-5 * own))
@@ -275,11 +333,11 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
             r_there, j_there = bounded(over(there), limit), lean(there)
             left_there, step_there = _onto(j_there, r_there)
             used += 1
-            here, now = float(np.linalg.norm(r)), float(np.linalg.norm(r_there))
+            before, after = float(np.linalg.norm(r)), float(np.linalg.norm(r_there))
             if exact:  # a smaller change than this is rounding too
-                nearer = now < 0.9 * here
+                nearer = after < 0.9 * before
             else:
-                nearer = now < 0.999 * here or (left_there < 0.95 * left and now <= here * (1 + 1e-9))
+                nearer = after < 0.999 * before or (left_there < 0.95 * left and after <= before * (1 + 1e-9))
             if not nearer:
                 break
             theta, r, j, left, step = there, r_there, j_there, left_there, step_there
@@ -287,6 +345,9 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
         if exact or left <= _CLEAN:
             break
     converged = exact or left <= CONVERGED
+    if not converged:
+        known, lost = limits(lean, theta, j, float(np.sqrt(np.mean(r * r))))
+        converged = lost.shape[1] > 0 and known.shape[1] > 0 and _onto(j @ known, r)[0] <= CONVERGED
     message = "converged" if converged else (NOT_CONVERGED if used >= max_nfev else STUCK)
     return Solution(params=theta, converged=converged, left=left, slopes=j, evaluations=used, message=message)
 
@@ -313,27 +374,36 @@ def condition_number(slopes) -> float:
     return float(s[0] / s[-1]) if s[-1] > 0 else math.inf
 
 
+def spread(slopes: np.ndarray, variance: float) -> Optional[np.ndarray]:
+    """R with R R^T = variance (J^T J)^-1, the constants' covariance, or None when the data cannot
+    tell them apart. A curve's error worked out from R keeps the digits that the covariance loses."""
+    k = slopes.shape[1]
+    if k == 0:
+        return np.zeros((0, 0))
+    if len(slopes) < k or not np.all(np.isfinite(slopes)) or not math.isfinite(variance):
+        return None
+    size = lengths(slopes)
+    if np.any(size <= 0):
+        return None
+    _, s, vt = np.linalg.svd(slopes / size, full_matrices=False)
+    if s[0] > TOLD_APART * s[-1]:
+        return None
+    with np.errstate(all="ignore"):
+        return (vt.T / s) * math.sqrt(variance) / size[:, None]
+
+
 def covariance(slopes: np.ndarray, variance: float) -> Tuple[np.ndarray, bool]:
     """(variance (J^T J)^-1, whether the data cannot tell the constants apart). The matrix is
     infinite then, and where a constant is so small or so large that double precision cannot hold its
     variance."""
     k = slopes.shape[1]
-    if k == 0:
-        return np.zeros((0, 0)), False
-    unknown = np.full((k, k), np.inf)
-    if len(slopes) < k or not np.all(np.isfinite(slopes)) or not math.isfinite(variance):
-        return unknown, True
-    size = lengths(slopes)
-    if np.any(size <= 0):
-        return unknown, True
-    _, s, vt = np.linalg.svd(slopes / size, full_matrices=False)
-    if s[0] > TOLD_APART * s[-1]:
-        return unknown, True
-    with np.errstate(all="ignore"):
-        root = (vt.T / s) * math.sqrt(variance) / size[:, None]
-        out = root @ root.T
-    held = np.all(np.isfinite(out)) and (variance <= 0 or np.all(np.diag(out) > 0))
-    return (out, False) if held else (unknown, True)
+    root = spread(slopes, variance)
+    if root is not None:
+        with np.errstate(all="ignore"):
+            out = root @ root.T
+        if np.all(np.isfinite(out)) and (variance <= 0 or np.all(np.diag(out) > 0)):
+            return out, False
+    return np.full((k, k), np.inf), True
 
 
 def out_of_reach(slopes: Callable[[np.ndarray], np.ndarray], params: Sequence[float],

@@ -11,7 +11,7 @@ from kepler import (LAWS, compare_replicates, compare_sharing, compare_sharing_r
                     find_integer_laws, fit, fit_distribution, fit_group_runs, fit_groups, fit_replicates, fit_runs,
                     fit_tally, heldout_test, identify, intervals, lack_of_fit, predict, rank, separation,
                     sharing_verdict, summarise, tally)
-from kepler.fitting import _gradient_fn, _variable_symbols
+from kepler.fitting import _variable_symbols
 from kepler.refine import (cancellation_ratio, count_constants, gradient_fn, refine_ar, refine_expression, refine_ode,
                            simulate_linear_ode)
 
@@ -31,7 +31,7 @@ UNITS = [(1.0, 1e-19), (1.0, 1e-9), (1.0, 1e6), (1.0, 1e19), (1e-15, 1.0), (1e-3
 
 def value(law, params, x):
     expr, symbols = LAWS[law].parametrized()
-    return _gradient_fn(expr, symbols, _variable_symbols(("x",)))[0]([np.asarray(x, dtype=float)], params)
+    return gradient_fn(expr, symbols, _variable_symbols(("x",)))[0]([np.asarray(x, dtype=float)], params)
 
 
 def same_curve(one, other, x, l, u, tight=1e-6):
@@ -404,11 +404,29 @@ def test_an_empty_count_rewards_no_rate_below_zero():
         assert len(best) == 1, best
 
 
-def test_a_law_that_cannot_be_worked_out_through_empty_settings_is_refused():
-    counts = tally(np.repeat([1.0, 2, 4, 8, 16, 32], 4), [0] * 12 + [0, 1, 0, 1, 1, 2, 0, 3, 4, 2, 6, 3], kind="counts")
-    line = fit_tally("linear", counts)
-    assert line.success and line.ill_conditioned
-    assert not fit_tally("power", counts).ill_conditioned
+def test_a_line_through_empty_settings_is_worked_out():
+    """Its rate is nothing at the lowest settings: they say that the count there is under about one."""
+    x, runs = np.repeat([1.0, 2, 4, 8, 16, 32], 4), [0] * 12 + [0, 1, 0, 1, 1, 2, 0, 3, 4, 2, 6, 3]
+    line = fit_tally("linear", tally(x, runs, kind="counts"))
+    assert not line.ill_conditioned and line.value("a") == pytest.approx(0.11, abs=0.02)
+    assert line.error("b") > 0.05 and np.all(predict(line, x)[0] >= 0)
+
+
+def test_counts_that_rise_from_nothing_are_a_line():
+    """The setting at 0 has no counts, and fewer runs than the others: the line is right, its errors hold
+    the truth, and it passes the test at a new setting where nothing is expected."""
+    named = held = passed = 0
+    x, new_x = np.repeat(np.arange(11.0), [1] + [3] * 10), np.repeat([0.0, 12.0], 3)
+    for key in range(20):
+        rng = np.random.default_rng([25, key])
+        counts = tally(x, rng.poisson(2.0 * x), "counts")
+        fits = [fit_tally(law, counts) for law in ("constant", "linear", "exponential", "power")]
+        line = fits[1]
+        named += rank(fits[:3]).best.name == "linear"
+        low, high = intervals(line)["b"]
+        held += low <= 0.0 <= high
+        passed += heldout_test(line, tally(new_x, rng.poisson(2.0 * new_x), "counts")).p > 0.01
+    assert named >= 19 and held >= 18 and passed >= 18
 
 
 def test_a_constant_too_large_to_be_held_says_so():
@@ -575,7 +593,7 @@ def test_further_starts_go_with_the_unit(law):
     for y in shapes:
         y = rng.binomial(200, y) / 200 if chance else y + 0.01 * rng.standard_normal(len(SETTINGS))
         base = np.array([value(law, p, SETTINGS) for p in LAWS[law].starts(SETTINGS, y)])
-        assert len(base) > 1
+        assert len(base) > 1 or np.any(y <= 0)
         for l, u in UNITS:
             u = 1.0 if chance else u
             there = np.array([value(law, p, SETTINGS * l) / u for p in LAWS[law].starts(SETTINGS * l, y * u)])

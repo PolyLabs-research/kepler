@@ -144,7 +144,7 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import (Fit, Skeleton, _errors, _influence, _least_squares, _on_link, fit, information,
+from kepler.fitting import (Fit, Skeleton, _errors, _influence, _least_squares, _needed, _on_link, fit, information,
                             predict_covariance)
 from kepler.refine import cancels
 
@@ -509,7 +509,7 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, 
     np.maximum.at(high, index, raw)
     # (looked at on y itself: the log of y is the less exact the further y is from 1 in its unit)
     size = np.maximum(np.abs(low), np.abs(high))
-    alike = high - low <= ALIKE * np.spacing(size if space == "log" else np.maximum(size, np.median(size)))
+    alike = high - low <= (ALIKE * np.spacing(size) if space == "log" else _rounding(size, "linear"))
     low = np.log(low) if space == "log" else low
     ys = np.where(alike[index], low[index], ys)
     centre = np.where(alike, low, np.bincount(index, weights=ys) / counts)
@@ -680,6 +680,8 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int, screened: bool
         covariance = (influence * per[:, None]).T @ influence
     if not np.all(np.isfinite(covariance)):  # a constant too large for its variance to be held
         result = dataclasses.replace(result, ill_conditioned=True)
+    unseen = np.flatnonzero(np.diag(covariance) <= 0)  # at its limit: no setting moves it at all
+    covariance[unseen, unseen] = np.diag(result.covariance)[unseen]
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     estimated = bool(b != 0.0)
     tried = _at_its_best(result, runs, per, max_nfev, screened, again=estimated)
@@ -712,13 +714,12 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screen
     with np.errstate(all="ignore"):
         weights = 1.0 / np.sqrt(per)
     if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
-        params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
-                                        runs.y, weights, runs.space, [result.params], max_nfev)
-
-        _, why, _ = _errors(result.param_expression, result.param_symbols, result.variables, [runs.x], params,
-                            runs.centre, weights, runs.space, 1.0)
-        cancel = screened and cancels(result.param_expression, result.param_symbols, params, runs.x, runs.y)
+        law = result.param_expression, result.param_symbols, result.variables, [runs.x]
+        params, ill, _ = _least_squares(*law, runs.y, weights, runs.space, [result.params], max_nfev)
         f = dataclasses.replace(result, params=tuple(params))
+        needed = _needed(runs.centre, weights, squares(f), len(params), True, 0.0)
+        why = _errors(*law, params, runs.centre, weights, runs.space, 1.0, needed)[1]
+        cancel = screened and cancels(result.param_expression, result.param_symbols, params, runs.x, runs.y)
         tried.append((f.params, squares(f), not (ill or why or cancel)))
     return tried
 

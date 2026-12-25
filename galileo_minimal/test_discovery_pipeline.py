@@ -10,6 +10,7 @@ import re
 import numpy as np
 import pytest
 import sympy
+from sympy.parsing.sympy_parser import parse_expr
 
 from expression import (
     ExpressionParseError,
@@ -37,6 +38,7 @@ from refine import (
     refine_ode,
     simulate_linear_ode,
 )
+from synthesizer import Synthesizer
 
 
 def _eval(expr, xs):
@@ -176,18 +178,40 @@ def test_inverse_and_readable_inverse_agree():
     assert "(x - 2000)" in expression_to_string(norm.readable_inverse(g))
 
 
+def _printed(x, constants, specialist="polynomials", form=None):
+    """What is printed of a law fitted in the normalised frame, and the curve it stands for."""
+    curve = np.polyval(constants, x - x.mean()) if form is None else form(x)
+    norm = fit_normalization(x, curve, specialist, "algebraic")
+    xn, yn = norm.transform(x, curve)
+    g = sum((sympy.Float(c) * X ** i for i, c in enumerate(np.polyfit(xn, yn, len(constants) - 1)[::-1])), sympy.Integer(0))
+    return expression_to_string(norm.readable_inverse(g)), curve_to_string(
+        norm.readable_inverse(g), x, curve, norm.readable_inverse(g, about=True)), curve
+
+
 def test_what_is_printed_follows_the_curve():
-    """A parabola over calendar years, written about the year 0, needs more than six digits."""
+    """A parabola over calendar years, written about the year 0, needs more than six digits, and a cubic
+    over an hour of Unix seconds more than there are: it is written about the data."""
     years = np.linspace(1990, 2020, 31)
-    curve = 3.0 + 0.7137 * (years - 2004.3) - 0.03172 * (years - 2004.3) ** 2
-    norm = fit_normalization(years, curve, "polynomials", "algebraic")
-    xn, yn = norm.transform(years, curve)
-    g = sum((sympy.Float(c) * X ** i for i, c in enumerate(np.polyfit(xn, yn, 2)[::-1])), sympy.Integer(0))
-    readable = norm.readable_inverse(g)
-    six, enough = (_eval(sympy.sympify(s), years) for s in (expression_to_string(readable), curve_to_string(readable, years)))
-    assert np.max(np.abs(six - curve)) > 0.02 * np.ptp(curve)
-    assert np.max(np.abs(enough - curve)) < 2e-4 * np.ptp(curve)
-    assert curve_to_string(sympy.Float(1.23456789) * X, np.arange(10.0)) == "1.23457*x"  # no more than it takes
+    six, enough, curve = _printed(years, [-0.03172, 0.7137, 3.0])
+    assert np.max(np.abs(_eval(sympy.sympify(six), years) - curve)) > 0.01 * np.ptp(curve)
+    assert np.max(np.abs(_eval(sympy.sympify(enough), years) - curve)) < 2e-4 * np.ptp(curve) and "(x -" not in enough
+    seconds = 1700000123.0 + np.linspace(0, 3600, 61)
+    _, enough, curve = _printed(seconds, [2e-9, -1e-6, 3e-3, 5.0])
+    assert "(x - 1700000123" in enough
+    told = parse_expr(enough, local_dict={"x": X}, evaluate=False)
+    assert np.max(np.abs(sympy.lambdify(X, told)(seconds) - curve)) < 2e-4 * np.ptp(curve)
+    x = np.arange(10.0)
+    assert curve_to_string(sympy.Float(1.23456789) * X, x, 1.23456789 * x) == "1.23457*x"  # no more than it takes
+
+
+def test_a_decay_far_from_zero_is_read_back():
+    """SymPy folds exp(-0.5*(x - 1990)) into 1e432*exp(-0.5*x), which is no number."""
+    years = np.linspace(1990.0, 2020.0, 31)
+    curve = 5.0 * np.exp(-0.497333 * (years - 1990.0)) - 0.25
+    law = sympy.Float(5.0) * sympy.exp(sympy.Float(-0.497333) * sympy.Symbol("(x - 1990)")) - 0.25
+    text = curve_to_string(law, years, curve)
+    assert text == "-0.25 + 5.0*exp(-0.497333*(x - 1990))"
+    assert Synthesizer().evaluate_at(text, years) == pytest.approx(curve)
 
 
 def test_ode_normalisation_inverse_and_disabled_identity():

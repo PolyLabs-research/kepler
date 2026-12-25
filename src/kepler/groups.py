@@ -288,10 +288,12 @@ def _powers_about(expr: sympy.Expr, symbols: Sequence[sympy.Symbol], at: sympy.S
         slope = sympy.diff(expr, symbol)
         if symbol in slope.free_symbols:
             continue
-        for power in slope.atoms(sympy.Pow):
-            e = power.exp
-            if power.base == X and e.free_symbols and X not in {*e.free_symbols, *(slope / power).free_symbols}:
-                expr, moved[symbol] = expr.xreplace({power: (X / at) ** e}), e
+        for power in sympy.Mul.make_args(slope):
+            beside = slope / power
+            if (power.is_Pow and power.base == X and power.exp.free_symbols and X not in power.exp.free_symbols
+                    and not any(p.base == X and p.exp.free_symbols for p in beside.atoms(sympy.Pow))):
+                rest = expr.xreplace({symbol: sympy.Integer(0)})
+                expr, moved[symbol] = rest + symbol * beside * (X / at) ** power.exp, power.exp
                 break
     return expr, moved
 
@@ -304,49 +306,64 @@ def anchored_law(law: Union[str, Law], x0: float, level: bool = True) -> Tuple[L
     changed), "kind": "scale", "offset" or "unit"}; (the law itself, None) when there is nothing to
     write otherwise, or it is not a law of x alone."""
     law = law if isinstance(law, Law) else get_law(law)
-    if law.variables != ("x",):
+    if law.variables != ("x",) or law.domain_problem(np.array([float(x0)])):
         return law, None
     expr, symbols = law.parametrized()
     at = sympy.Symbol("x0__", positive=True if x0 > 0 else None)
-    about, moved = _powers_about(expr, symbols, at)
-    found = _anchor_constant(expr, symbols) if level else _log_level(about, symbols)
+    about, moved = _powers_about(expr, symbols, at) if x0 > 0 else (expr, {})
+    logs = _log_level(about, symbols) if x0 > 0 else None
+    if logs is not None:
+        about = about.xreplace({sympy.log(X): sympy.log(X / at)})
+    found = _anchor_constant(expr, symbols) if level else logs
     if found is None and not moved:
         return law, None
     written, i, kind = about, None, "unit"
     if found is not None:
         i, kind = found[0], found[1] if level else "unit"
         symbol = symbols[i]
-        if found[1] == "scale":
+        if level and found[1] == "scale":
             unit = about.subs(symbol, 1)
-            written = symbol * unit / unit.subs(X, at)
-        else:
+            written = symbol * _one_exponent(unit / unit.subs(X, at))
+        elif level:
             rest = about.subs(symbol, 0)
-            written = symbol + rest - (rest.subs(X, at) if level else rest.coeff(sympy.log(X)) * sympy.log(at))
+            written = symbol + rest - rest.subs(X, at)
+    if written.subs(at, sympy.Float(float(x0))).has(sympy.zoo, sympy.nan):  # the law is not there at x0
+        return law, None
     value = sympy.lambdify([X, *symbols], expr, "numpy")
     exponents = {symbols.index(s): sympy.lambdify([*symbols], e, "numpy") for s, e in moved.items()}
-    slope = sympy.lambdify([*symbols], sympy.expand(about).coeff(sympy.log(X)), "numpy")
+    slope = sympy.lambdify([*symbols], sympy.expand(expr).coeff(sympy.log(X)), "numpy")
 
-    def guess(x, y, base=law.guess, i=i, value=value, at=float(x0)):
-        values = [float(v) for v in base(x, y)]
+    def turned(values, i=i, value=value, at=np.float64(x0)):
+        values = [float(v) for v in values]
         with np.errstate(all="ignore"):
-            there = {j: float(values[j] * np.float64(at) ** e(*values)) for j, e in exponents.items()}
+            there = {j: float(values[j] * at ** e(*values)) for j, e in exponents.items()}
             if i is not None:
                 there[i] = float(value(at, *values) if level else values[i] + slope(*values) * math.log(at))
-        for j, v in there.items():
-            values[j] = v if math.isfinite(v) else values[j]
-        return values
+        return [there[j] if math.isfinite(there.get(j, math.nan)) else v for j, v in enumerate(values)]
+
+    def guess(x, y, base=law.guess):
+        return turned(base(x, y))
+
+    others = None if law.others is None else lambda x, y: [turned(values) for values in law.others(x, y)]
 
     name = law.params[i if i is not None else min(exponents)]
     formula = str(written).replace("x0__", f"({float(x0)!r})")
     what = "its value there" if kind != "unit" else "counted from there"
     described = f"{law.description}, written about x = {float(x0):g} ({name} is {what})"
-    return (dataclasses.replace(law, formula=formula, guess=guess, description=described),
+    return (dataclasses.replace(law, formula=formula, guess=guess, others=others, description=described),
             {"x": float(x0), "constant": name, "kind": kind})
+
+
+def _one_exponent(expr: sympy.Expr) -> sympy.Expr:
+    """exp(b*x)*exp(-b*x0) as exp(b*(x - x0)): worked out apart, each can leave the range of a double."""
+    return sympy.powsimp(expr, combine="exp").replace(sympy.exp, lambda e: sympy.exp(sympy.factor_terms(e)))
 
 
 def _log_level(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optional[Tuple[int, str]]:
     """Which constant takes up a*log(x0) when log(x) is counted from x0: the one added to the law, when
     the law has log(x) in it once, times something free of x."""
+    if not expr.has(sympy.log(X)):  # (log(x/x0) is counted from somewhere already)
+        return None
     whole = sympy.expand(expr)
     slope = whole.coeff(sympy.log(X))
     if slope == 0 or X in slope.free_symbols or (whole - slope * sympy.log(X)).has(sympy.log(X)):
@@ -428,7 +445,9 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     per = np.exp(X @ beta) / stack.counts
     with np.errstate(all="ignore"):
         covariance = (influence * per[:, None]).T @ influence
-    held = bool(np.all(np.isfinite(covariance)))  # a constant may be too large for its variance
+    held = bool(np.all(np.isfinite(covariance)) and np.all(np.diag(covariance) > 0))  # or too small
+    if not held:
+        covariance = np.full_like(covariance, np.inf)
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)),
               held and not result.ill_conditioned)]
@@ -542,8 +561,9 @@ def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
         # no repeated runs that differ: nothing to make errors from, so the comparison is
         # kepler.compare_sharing's, with the error size taken from the scatter about the law
         stack = _stack(runs)
-        return compare_sharing(law, stack.x, stack.y, stack.labels, patterns, occam_window=occam_window,
-                               space=stack.space, max_nfev=max_nfev)
+        return dataclasses.replace(compare_sharing(law, stack.x, stack.y, stack.labels, patterns,
+                                                   occam_window=occam_window, anchor=None, space=stack.space,
+                                                   max_nfev=max_nfev), anchor=anchored)
     groups = free.groups
     references: Dict[Tuple[str, ...], str] = {}
     entries = []
@@ -581,7 +601,7 @@ def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
         tested = "" if best.p_value is None or not best.shared else (
             f" (p = {best.p_value:.3g} for these ties against sharing nothing, {references.get(best.shared, '-')})")
         note = f"shared: {', '.join(best.shared) or 'nothing'}; per group: {', '.join(own) or 'nothing'}{tested}"
-    return Sharing(law.name, groups, ordered + rest, best, 1.0, note)
+    return Sharing(law.name, groups, ordered + rest, best, 1.0, note, anchored)
 
 
 @dataclass(frozen=True)

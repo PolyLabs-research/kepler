@@ -32,6 +32,7 @@ from __future__ import annotations
 import functools
 import itertools
 import math
+import numbers
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -46,6 +47,7 @@ class IntegerLaw:
     confirmed_by: int  # further points it reproduces exactly
     bits: float
     evaluate: Callable[[int], Fraction] = field(repr=False, default=None)
+    shape: Optional[float] = field(repr=False, default=None)  # bits, but for those of a unit of y
 
     @property
     def complexity(self) -> Tuple[int, float]:
@@ -177,7 +179,7 @@ def _scaled(points, name: str, f: Callable[[int], int], bits_extra: float) -> Op
         return None
     text = name if k == 1 else f"{_fmt(k)}*{name}"
     return IntegerLaw("scaled", text, 1, 1, len(points) - 1, _bits([k]) + bits_extra,
-                      lambda n, k=k: k * f(n))
+                      lambda n, k=k: k * f(n), bits_extra)
 
 
 def _gcd_lcm(points) -> List[IntegerLaw]:
@@ -409,6 +411,13 @@ def _number_theory(points) -> List[IntegerLaw]:
     return out
 
 
+def _exact(value) -> Fraction:
+    """A number as it is written: 0.041 is 41/1000, and not the binary fraction nearest to it."""
+    if isinstance(value, float):
+        return Fraction(repr(float(value)))
+    return Fraction(int(value)) if isinstance(value, numbers.Integral) else Fraction(value)
+
+
 def find_integer_laws(n: Sequence[int], y: Sequence[int], min_confirmations: int = 1,
                       max_results: int = 10) -> List[IntegerLaw]:
     """Exact laws y(n), simplest first, each confirmed by at least `min_confirmations` points it
@@ -417,14 +426,14 @@ def find_integer_laws(n: Sequence[int], y: Sequence[int], min_confirmations: int
         raise ValueError(f"n has {len(n)} values but y has {len(y)}")
     if any(int(a) != a for a in n):
         raise ValueError("each n must be a whole number (give sizes in a unit that makes them so)")
-    # (a decimal as it is written: 0.041 is 41/1000, and not the binary fraction nearest to it)
-    points = sorted((int(a), Fraction(repr(float(b))) if isinstance(b, float) else Fraction(b))
-                    for a, b in zip(n, y))
+    points = sorted((int(a), _exact(b)) for a, b in zip(n, y))
     if len({a for a, _ in points}) != len(points):
         raise ValueError("each n must appear once (an exact law has one value per n)")
     # How simple a law is must not depend on the unit of y, and the size of its numbers does (1000 of
     # a period in milliseconds is no simpler than 1 s): it is taken with y over its content, the
-    # largest number that goes into every y a whole number of times.
+    # largest number that goes into every y a whole number of times. The k of a law k*f(n) is not
+    # counted at all: it is what y's unit makes it, or what the sizes n that were measured have in
+    # common (y = n at n = 5, 10, 15 ... is n, and not lcm(n, 5)).
     content = Fraction(math.gcd(*(v.numerator for _, v in points)), math.lcm(*(v.denominator for _, v in points)))
     plain = [(a, v / (content or 1)) for a, v in points]
     # Every law here reproduces the data; two that also agree on the next 24 n are one hypothesis
@@ -432,14 +441,16 @@ def find_integer_laws(n: Sequence[int], y: Sequence[int], min_confirmations: int
     beyond = range(points[-1][0] + 1, points[-1][0] + 25)
     spellings: Dict[Any, List[Tuple[Tuple[int, float], IntegerLaw]]] = {}
     for search in (_polynomials, _residues, _gcd_lcm, _exponentials, _recurrences, _periodic, _number_theory):
-        for law, simple in zip(search(points), search(plain), strict=True):
+        found = search(points)
+        for law, simple in zip(found, found if content in (0, 1) else search(plain), strict=True):
             if law.confirmed_by < min_confirmations:
                 continue
             try:
                 key = tuple(law(m) for m in beyond)
             except (ZeroDivisionError, TypeError, KeyError):
                 key = law.expression
-            spellings.setdefault(key, []).append((simple.complexity, law))
+            bits = simple.bits if simple.shape is None else simple.shape
+            spellings.setdefault(key, []).append(((simple.unknowns, bits), law))
     laws = []
     for ways in spellings.values():
         unknowns, bits = min(complexity for complexity, _ in ways)

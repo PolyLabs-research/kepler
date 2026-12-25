@@ -94,29 +94,34 @@ class Normalization:
         inner = expr.xreplace({x: x_norm}) if x in expr.free_symbols else expr
         return sympy.Float(self.y_scale) * inner + sympy.Float(self.y_shift)
 
-    def readable_inverse(self, expr: sympy.Expr, x: sympy.Symbol = X) -> sympy.Expr:
+    def readable_inverse(self, expr: sympy.Expr, x: sympy.Symbol = X, about: bool = False) -> sympy.Expr:
         """
         Original-units form of a normalised expression, written for people.
 
         Polynomials are expanded exactly in x. Other families keep the data's
         x origin as a literal offset, e.g. exp(-0.25*(x - 2000)), because
         SymPy would otherwise fold the offset into an enormous leading
-        constant. The returned expression is still SymPy-parseable.
+        constant. So does a polynomial when asked for `about` the data. The
+        returned expression is still SymPy-parseable.
         """
         if not self.enabled:
             return expr
-        if expr.is_polynomial(x):
+        polynomial = expr.is_polynomial(x)
+        if polynomial and not about:
             return sympy.expand(self.inverse_expression(expr, x))
 
         if abs(self.x_origin) <= _EPS * abs(self.x_scale):
             u: sympy.Expr = x
         else:
-            sign = "-" if self.x_origin > 0 else "+"
-            u = sympy.Symbol(f"(x {sign} {abs(self.x_origin):.10g})")
+            origin = abs(self.x_origin)
+            told = f"{origin:.10g}" if float(f"{origin:.10g}") == origin else repr(float(origin))
+            u = sympy.Symbol(f"(x {'-' if self.x_origin > 0 else '+'} {told})")
         x_norm = u if abs(self.x_scale - 1.0) < _EPS else u / sympy.Float(self.x_scale)
         if abs(self.x_lo) > _EPS:
             x_norm = sympy.Float(self.x_lo) + x_norm
         inner = expr.xreplace({x: x_norm}) if x in expr.free_symbols else expr
+        if polynomial:
+            inner = sympy.expand(inner)
         # Fold scale factors through powers and logs: (0.1*x)**1.7 -> c*x**1.7
         inner = sympy.expand_log(sympy.expand_power_base(inner, force=True), force=True)
         if abs(self.y_scale - 1.0) > _EPS:

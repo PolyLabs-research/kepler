@@ -30,9 +30,17 @@ import numpy as np
 from scipy import stats
 
 from kepler.fitting import (
+    OPEN,
+    UNHELD,
     Fit,
+    _between,
+    _check_space,
     _columns,
     _jsonable,
+    _judged,
+    _needed,
+    _only_bound,
+    _point_weights,
     _variable_symbols,
     _with_values,
     fit,
@@ -42,8 +50,8 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import Inside, _check_space, _point_weights, about_the_middle
-from kepler.solve import covariance, data_size, least_sum, minimise, on_scale, out_of_reach
+from kepler.refine import Inside, about_the_middle
+from kepler.solve import data_size, least_sum, minimise, on_scale
 
 
 @dataclass(eq=False)
@@ -81,6 +89,7 @@ class GroupFit:
     noise_variance: Optional[float] = None
     error_dof: Optional[float] = None
     dispersion_design: Optional[Dict[str, Any]] = field(default=None, repr=False)
+    middles: Tuple[float, ...] = ()  # as in Fit: intervals() goes by it
 
     @property
     def n_constants(self) -> int:
@@ -127,12 +136,13 @@ class GroupFit:
             error_scale=self.error_scale, neg2loglik=self.neg2loglik, n_obs=self.n_obs, aicc=self.aicc,
             likelihood=self.likelihood, variables=self.law.variables, link=_link_of(self.likelihood),
             noise_variance=self.noise_variance, error_dof=self.error_dof,
-            noise_unit="run" if self.error_dof is not None else None,
+            noise_unit="run" if self.error_dof is not None else None, middles=self.middles,
         )
 
     def to_dict(self) -> Dict[str, Any]:
         return _jsonable({
             "name": self.name,
+            "formula": self.law.formula,
             "groups": list(self.groups),
             "shared": list(self.shared),
             "params": dict(zip(self.param_names, self.params)),
@@ -268,8 +278,10 @@ def fit_groups(
     # share stays as it is where the exponent beside it is each group's own: it is then the value
     # where x is 1 (or 0) that is shared, and nowhere else are the groups level.
     free = {s for p, s in zip(law.params, symbols) if p not in shared}
-    leave = [s for s, _, e in about_the_middle(expr, tuple(symbols), _variable_symbols(law.variables))[2]
-             if s not in free and e.free_symbols & free]
+    _, _, amplitudes, polynomials, _ = about_the_middle(expr, tuple(symbols), _variable_symbols(law.variables))
+    leave = [s for s, _, e in amplitudes if s not in free and e.free_symbols & free]
+    leave += [s for constants, _ in polynomials for k, s in enumerate(constants)
+              if s not in free and free & set(constants[k + 1:])]
     inside = [Inside(expr, symbols, _variable_symbols(law.variables), [c[r] for c in cols], whole=cols, leave=leave)
               for r in group_rows]
     turned = _Turned(inside, layout.index)
@@ -288,13 +300,36 @@ def fit_groups(
                 out[rows, layout.index[g, j]] += local[:, j]
         return out
 
-    common = dict(name=name, law=law, groups=groups, shared=shared, param_names=tuple(layout.names), n=n)
+    common = dict(name=name, law=law, groups=groups, shared=shared, param_names=tuple(layout.names), n=n,
+                  middles=Inside(expr, symbols, _variable_symbols(law.variables), cols).shifts)
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
     if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev, turned)
+        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev, turned,
+                         between=_gaps(inside, [[c[r] for c in cols] for r in group_rows], layout.index, space))
     lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
     return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev, turned)
+
+
+def _gaps(inside: Sequence[Inside], cols: Sequence[Sequence[np.ndarray]], index: np.ndarray, space: str):
+    """The slopes of every group's law between its settings (kepler.fitting._between), as a function of
+    all constants; None for a law of several variables, or where a group has one setting."""
+    places = [_between(c) for c in cols]
+    if any(p is None for p in places):
+        return None
+
+    def slopes(theta):
+        rows = []
+        for law, at, there in zip(inside, index, places):
+            local, own = np.zeros((len(there[0]), len(theta))), law.slopes_at(there, theta[at])
+            if space == "log":
+                own = own / law.value_at(there, theta[at])[:, None]
+            for j, i in enumerate(at):
+                local[:, i] += own[:, j]
+            rows.append(local)
+        return np.concatenate(rows)
+
+    return slopes
 
 
 class _Turned:
@@ -328,7 +363,7 @@ def _covariance_turned(cov: np.ndarray, turn: np.ndarray) -> Tuple[np.ndarray, b
         return cov, True
     with np.errstate(all="ignore"):
         out = turn @ cov @ turn.T
-    held = bool(np.all(np.isfinite(out)))
+    held = bool(np.all(np.isfinite(out)) and np.all((np.diag(out) > 0) | (np.diag(cov) <= 0)))
     return (out if held else np.full_like(out, np.inf)), held
 
 
@@ -342,7 +377,8 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, turned) -> GroupFit:
+def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, turned,
+              between=None) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
@@ -357,24 +393,25 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
     rss = float(np.sum(resid ** 2))
     k = len(theta)
     dof = n - k
-    known = weighted and absolute_sigma
+    known, none = weighted and absolute_sigma, least_sum(target, weights, space)
     if known:
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
-        s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = covariance(slopes(sol.params), s2)
-    singular = singular or out_of_reach(slopes, sol.params, np.sqrt(np.diag(cov)))
+        s2 = max(rss, none) / dof if dof > 0 else math.inf
+    usual = float(np.median(weights))
+    told = _judged(slopes, sol.params, s2, _needed(target, weights, rss, k, known, none),
+                   None if between is None else lambda p: usual * between(p))
+    cov = np.full((k, k), np.inf) if told is None else told[0] @ told[0].T
     cov, held = _covariance_turned(cov, turned.turn(theta))
-    singular = singular or not held
+    why = OPEN if told is None else UNHELD if not held else _only_bound(common["param_names"], told[1])
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
-    neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
+    neg2 = rss if known else float(n * math.log(max(rss, none) / n))
     bic, aicc = information(neg2, n, k)
     return GroupFit(**common, params=tuple(float(v) for v in theta), stderr=stderr,
                     covariance=cov, n_obs=n, rss=rss, neg2loglik=neg2, bic=bic, aicc=aicc, likelihood="gaussian",
                     space=space, weighted=weighted, absolute_sigma=absolute_sigma, error_scale=float(s2),
-                    ill_conditioned=bool(singular or not sol.converged), success=True,
-                    message=sol.message + ("; constants not identifiable from these data" if singular else ""),
-                    inflate=bool(inflate and known))
+                    ill_conditioned=bool(told is None or not held or not sol.converged), success=True,
+                    message=sol.message + (f"; {why}" if why else ""), inflate=bool(inflate and known))
 
 
 def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> GroupFit:
@@ -387,6 +424,10 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> 
     deviance = max(0.0, 2.0 * (sol.nll - saturated)) if saturated is not None else math.nan
     dof = n - k
     scale = max(1.0, deviance / dof) if inflate and math.isfinite(deviance) and dof > 0 else 1.0
+    error_dof = None
+    if "log_spread" in lik.extra_names:  # as for one law (kepler.fitting)
+        error_dof = float(max(lik.n_events - k, 0))
+        scale = lik.n_events / error_dof if error_dof > 0 else math.inf
     theta = turned.outer(sol.params)
     turn = np.eye(k + len(sol.extra))
     turn[:k, :k] = turned.turn(theta)
@@ -398,7 +439,7 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> 
     if separated:
         notes.append("perfect separation: the data only bound how sharp the law is")
     if sol.singular:
-        notes.append("constants not identifiable from these data")
+        notes.append(OPEN)
     if unseen:
         notes.append("every time is only a lower bound: no event was seen")
     bic, aicc = information(2.0 * sol.nll, lik.n_obs, k + len(lik.extra_names))
@@ -411,7 +452,8 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> 
                     ill_conditioned=bool(sol.singular or separated or unseen or not held or not sol.converged),
                     success=True, message="; ".join(notes),
                     nuisance={e: float(v) for e, v in zip(lik.extra_names, sol.extra)},
-                    nuisance_stderr=dict(zip(lik.extra_names, extra_err)), inflate=bool(inflate))
+                    nuisance_stderr=dict(zip(lik.extra_names, extra_err)), inflate=bool(inflate),
+                    error_dof=error_dof)
 
 
 # =============================================================================
@@ -449,6 +491,7 @@ class Sharing:
     best: Optional[SharingEntry]
     overdispersion: float
     note: str
+    anchor: Optional[Dict[str, Any]] = None  # what kepler.groups.anchored_law did to the law
 
     def entry(self, shared: Sequence[str]) -> SharingEntry:
         wanted = set(shared)
@@ -459,7 +502,7 @@ class Sharing:
 
     def to_dict(self) -> Dict[str, Any]:
         return {"law": self.law, "groups": list(self.groups), "best": list(self.best.shared) if self.best else None,
-                "overdispersion": self.overdispersion, "note": self.note,
+                "overdispersion": self.overdispersion, "note": self.note, "anchor": self.anchor,
                 "entries": [e.to_dict() for e in self.entries]}
 
 
@@ -479,7 +522,7 @@ def compare_sharing(
     fit_groups. `anchor`, as in kepler.groups.compare_sharing_runs: x is counted in units of the
     middle of the data ("unit"), so that whether groups share a power law's amplitude is asked there
     and not where x's unit puts 1 (None); a value of x compares the level of any law there."""
-    law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
+    law, anchored = skeleton if isinstance(skeleton, Law) else get_law(skeleton), None
     if anchor is not None and law.variables == ("x",):
         from kepler.groups import anchored_law
 
@@ -487,11 +530,11 @@ def compare_sharing(
             raise ValueError(f"anchor is None, \"unit\", \"centre\" or a value of x (got {anchor!r})")
         xs = np.asarray(x["x"] if isinstance(x, Mapping) else x, dtype=np.float64)
         if not isinstance(anchor, str):
-            law, _ = anchored_law(law, float(anchor))
+            law, anchored = anchored_law(law, float(anchor))
         elif np.all(xs > 0):
-            law, _ = anchored_law(law, float(np.exp(np.mean(np.log(xs)))), level=anchor == "centre")
+            law, anchored = anchored_law(law, float(np.exp(np.mean(np.log(xs)))), level=anchor == "centre")
         elif anchor == "centre":
-            law, _ = anchored_law(law, float(np.mean(xs)))
+            law, anchored = anchored_law(law, float(np.mean(xs)))
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]
     patterns = [tuple(p) for p in patterns]
@@ -536,4 +579,4 @@ def compare_sharing(
         own = [q for q in law.params if q not in best.shared]
         note = (f"shared: {', '.join(best.shared) or 'nothing'}; per group: {', '.join(own) or 'nothing'}"
                 f" (likelihood-ratio p = {best.p_value:.3g} against sharing nothing)")
-    return Sharing(law.name, groups, ordered + rest, best, c, note)
+    return Sharing(law.name, groups, ordered + rest, best, c, note, anchored)

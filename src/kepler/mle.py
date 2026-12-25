@@ -74,9 +74,12 @@ class _Objective:
         return theta / self.sizes
 
     def slopes(self, params: np.ndarray, at: np.ndarray, extra: np.ndarray) -> np.ndarray:
-        """The law's slopes at `params`, each row weighed by its information at the constants `at`."""
+        """The law's slopes at `params`, each row weighed by what it says at the constants `at`."""
         with np.errstate(all="ignore"):
-            return np.sqrt(self.lik.weight(self.model.value(at), extra))[:, None] * self.model.jacobian(params)
+            mu = self.model.value(at)
+            weight = self.lik.told(mu)
+            weight = self.lik.weight(mu, extra) if weight is None else weight
+            return np.sqrt(weight)[:, None] * self.model.jacobian(params)
 
     def __call__(self, u: np.ndarray) -> Tuple[float, Optional[np.ndarray]]:
         theta = u * self.sizes
@@ -95,11 +98,13 @@ class _Objective:
             return math.inf, None
         return float(value), grad
 
-    def information(self, u: np.ndarray) -> Optional[np.ndarray]:
+    def information(self, u: np.ndarray, for_errors: bool = False) -> Optional[np.ndarray]:
+        """The information matrix at u: as the solver's steps need it, or for the constants' errors
+        (Likelihood.told)."""
         theta = u * self.sizes
         with np.errstate(all="ignore"):
             if len(theta) == self.k:
-                w = self.lik.fisher(self.model.value(theta))
+                w = (self.lik.told if for_errors else self.lik.fisher)(self.model.value(theta))
                 if w is not None:
                     jac = self.model.jacobian(theta) * self.sizes
                     info = jac.T @ (w[:, None] * jac)
@@ -182,8 +187,9 @@ def _invert(info: Optional[np.ndarray], m: int) -> Tuple[np.ndarray, bool]:
 
 
 def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
-             extra0: Optional[Sequence[float]] = None, max_iter: int = 2000) -> Solution:
-    """The constants (and nuisance constants) that maximise the likelihood, from p0."""
+             extra0: Optional[Sequence[float]] = None, max_iter: int = 2000, again: bool = True) -> Solution:
+    """The constants (and nuisance constants) that maximise the likelihood, from p0. `again`: a second
+    start is tried where the first does not end at a peak."""
     k = len(p0)
     extra0 = list(lik.extra_initial() if extra0 is None else extra0)
     theta0 = np.array([*p0, *extra0], dtype=np.float64)
@@ -200,7 +206,7 @@ def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
         return u * obj.sizes, converged
 
     theta, converged = finish(theta0)
-    if not converged:
+    if not converged and again:
         # A second start: Nelder-Mead is slow but ignores a misleading gradient.
         u0 = obj.rescale(theta0)
         simplex = np.vstack([u0, u0 + np.diag(np.maximum(0.05 * np.abs(u0), 1.0))])
@@ -216,7 +222,7 @@ def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
             theta, converged = other, other_ok
     u = obj.rescale(theta)
     value, _ = obj(u)
-    cov, singular = _invert(obj.information(u), len(theta))
+    cov, singular = _invert(obj.information(u, for_errors=True), len(theta))
     with np.errstate(all="ignore"):
         cov = cov * obj.sizes[:, None] * obj.sizes
         errors = np.sqrt(np.diag(cov))[:k]

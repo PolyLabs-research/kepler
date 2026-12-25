@@ -37,6 +37,7 @@ import numpy as np
 from scipy.special import log_ndtr
 
 _EPS = 1e-12
+EDGE = 1e-6  # an expected count under this is none
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
 
 
@@ -53,8 +54,10 @@ def _xlog(mu: np.ndarray, eps: float = _EPS) -> Tuple[np.ndarray, np.ndarray]:
 
 def _below(m: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """(what a value below zero costs, its slope). Where nothing was counted ln m has no weight, and
-    without this a rate below zero would be the better the further below it lies."""
-    under = np.minimum(m, 0.0) / _EPS
+    without this a rate below zero would be the better the further below it lies. With it the best
+    rate there is a hair above zero, where the law is still a rate: also where other settings, with
+    ten times the runs, pull it down."""
+    under = np.minimum(m - 100.0 * _EPS, 0.0) / _EPS
     return under * under * _EPS / 2.0, under
 
 
@@ -102,6 +105,12 @@ class Likelihood:
 
     def fisher(self, mu: np.ndarray) -> Optional[np.ndarray]:
         return None
+
+    def told(self, mu: np.ndarray) -> Optional[np.ndarray]:
+        """What each row says of its own mu, for the constants' errors: `fisher`, but at the edge of
+        what mu can be (a rate of 0, a probability of 0 or 1) not without limit. A setting where
+        nothing happened says that the expected count is under about one, and no more."""
+        return self.fisher(mu)
 
     def weight(self, mu: np.ndarray, extra: Sequence[float] = ()) -> np.ndarray:
         """About how much each row says of mu there: `fisher`, or a stand-in where it has no closed
@@ -174,6 +183,11 @@ class Binomial(Likelihood):
         p = np.clip(np.asarray(mu, dtype=np.float64), 1e-9, 1.0 - 1e-9)
         return self.n / (p * (1.0 - p))
 
+    def told(self, mu):
+        p = np.clip(np.asarray(mu, dtype=np.float64), 0.0, 1.0)
+        rare = self.n * p * (1.0 - p)  # expected successes, or failures, when either is rare
+        return self.n ** 2 / np.where(rare > EDGE, rare, 1.0)
+
     def saturated(self):
         p = self.k / self.n
         return float(-np.sum(_xlogy(self.k, p) + _xlogy(self.n - self.k, 1.0 - p)))
@@ -224,6 +238,10 @@ class Poisson(Likelihood):
     def fisher(self, mu):
         # (by the expected count, which has no unit)
         return self.e ** 2 / np.maximum(np.asarray(mu, dtype=np.float64) * self.e, _EPS)
+
+    def told(self, mu):
+        m = np.asarray(mu, dtype=np.float64) * self.e
+        return self.e ** 2 / np.where(m > EDGE, m, 1.0)
 
     def saturated(self):
         return float(np.sum(self.c - _xlogy(self.c, self.c)))
