@@ -92,14 +92,16 @@ how far the constants move for an error in setting i's mean. Intervals use Stude
 degrees of freedom the function gives the constant that has fewest (Satterthwaite).
 
 The law's score is another matter. BIC compares laws each at its best, so the sum of squares
-behind it, sum_i n_i (mean_i - law_i)^2 / v_i, is taken at the constants that make it least:
-`Fit.rss` is that sum, and the constants are in the fit's `dispersion_design` ("best"). The
+behind it, sum_i n_i (mean_i - law_i)^2 / v_i, is taken at the constants that make it least. The
 reported constants are not those. They are honest, but where the variances differ a lot between
 settings they follow the noisy ones, and the law misses the quiet ones by more than their small
 errors allow. Until December 2026 it was scored there, and a law with one constant more, which
-can follow both, then ruled the true one out in up to a fifth of cases, or a third with several
-groups (benchmark/scoring.py). A law that owes its score to terms that cancel, or to a fit that
-did not converge, is flagged `ill_conditioned` like any other.
+can follow both, then ruled the true one out in about a fifth of cases, or a quarter with several
+groups (benchmark/scoring.py). `Fit.rss` is the sum at its least; the constants it belongs to and
+the sum at the reported ones are in the fit's `dispersion_design` ("best", "rss_reported"), and
+how far the two sums lie apart says how far the reported curve is from the one that was scored. A
+law that owes its score to terms that cancel, or to a fit that did not converge, is flagged
+`ill_conditioned` like any other.
 
 Its held-out test fits the function again to the fit settings' runs and the new settings' runs
 together, so that the new settings' variances come from a function fitted over means like
@@ -142,12 +144,12 @@ from scipy import stats
 
 from kepler.fitting import (Fit, Skeleton, _covariance, _influence, _least_squares, _on_link, _with_values, fit,
                             information, predict_covariance)
-from kepler.refine import ILL_CONDITIONED_RATIO, cancellation_ratio
+from kepler.refine import BETTERING, ILL_CONDITIONED_RATIO, cancellation_ratio
 
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
 MEDIAN_MIN_RUNS = 10  # fewer runs say too little about their median's error
-SAME = 1e-12  # runs that differ by no more than this share of their value repeat exactly
+ALIKE = 4  # runs within so many units in the last place of each other repeat exactly
 
 
 def maritz_jarrett(values: Sequence[float]) -> float:
@@ -232,12 +234,15 @@ class Runs:
     @classmethod
     def from_summaries(cls, x: Sequence[float], counts: Sequence[int], centre: Sequence[float],
                        within: Sequence[float], space: str = "linear") -> "Runs":
-        """Runs from each setting's count, mean and sum of squares on the fit scale."""
+        """Runs from each setting's count, mean and sum of squares on the fit scale. A sum that
+        rounding alone would leave is none: such runs repeat exactly."""
         order = np.argsort(np.asarray(x, dtype=np.float64), kind="stable")
-        return cls(space=space, x=np.asarray(x, dtype=np.float64)[order],
-                   counts=np.asarray(counts, dtype=np.int64)[order],
-                   centre=np.asarray(centre, dtype=np.float64)[order],
-                   within=np.asarray(within, dtype=np.float64)[order])
+        counts = np.asarray(counts, dtype=np.int64)[order]
+        centre = np.asarray(centre, dtype=np.float64)[order]
+        within = np.asarray(within, dtype=np.float64)[order]
+        within = np.where(within <= counts * _rounding(np.abs(centre), space) ** 2, 0.0, within)
+        return cls(space=space, x=np.asarray(x, dtype=np.float64)[order], counts=counts, centre=centre,
+                   within=within)
 
     @property
     def settings(self) -> int:
@@ -444,6 +449,13 @@ def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional
     return m, s, v
 
 
+def _rounding(size: np.ndarray, space: str) -> np.ndarray:
+    """How far apart runs of this size may be and still be the same number, rounded: three runs of
+    0.1 have a mean of 0.10000000000000002, and what that leaves is no scatter."""
+    size = np.asarray(size, dtype=np.float64)
+    return ALIKE * np.spacing(np.maximum(size, 1.0) if space == "log" else size)
+
+
 def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, robust: bool = False,
               scale: Optional[float] = None, summary: str = "mean") -> Runs:
     """Runs from one row per run: `x` the setting, `y` what the run measured. Rows with the
@@ -472,12 +484,12 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, 
             raise ValueError("log space needs every y above zero")
         ys = np.log(ys)
     settings, index, counts = np.unique(xs, return_inverse=True, return_counts=True)
-    centre = np.bincount(index, weights=ys) / counts
     low, high = np.full(len(settings), np.inf), np.full(len(settings), -np.inf)
     np.minimum.at(low, index, ys)
     np.maximum.at(high, index, ys)
-    alike = high - low <= SAME * (1.0 if space == "log" else np.maximum(np.abs(low), np.abs(high)))
-    centre = np.where(alike, low, centre)  # the arithmetic alone leaves such runs a scatter of 1e-17
+    alike = high - low <= _rounding(np.maximum(np.abs(low), np.abs(high)), space)
+    ys = np.where(alike[index], low[index], ys)
+    centre = np.where(alike, low, np.bincount(index, weights=ys) / counts)
     within = np.where(alike, 0.0, np.bincount(index, weights=(ys - centre[index]) ** 2))
     if scale is not None and not robust:
         raise ValueError("a scale is for robust summaries")
@@ -512,19 +524,22 @@ def fit_runs(skeleton: Skeleton, runs: Runs, *, varying: bool = False,
         raise ValueError("varying scatter is for plain means or medians: summarise without robust=True")
     if runs.method == "median":
         _usable_medians(runs)
-        scale = float(np.median(runs.own_variance * runs.counts))
+        own = runs.own_variance * runs.counts
+        scale = float(np.median(own[own > 0]))
         sd = np.sqrt(scale / runs.counts)  # count weights: the fit does not depend on the errors
         result = fit(skeleton, runs.x, runs.y, sigma=sd * runs.y if runs.space == "log" else sd,
                      space=runs.space, absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
         result = dataclasses.replace(result, noise_variance=None, error_dof=math.inf, noise_unit="median")
-        return _with_varying_scatter(result, runs, max_nfev) if result.success else result
+        return _with_varying_scatter(result, runs, max_nfev, p0 is None) if result.success else result
     if variance is not None and variance > 0:
         result = fit(skeleton, runs.x, runs.y, sigma=runs.sigma(), space=runs.space,
                      absolute_sigma=True, inflate=False, p0=p0, max_nfev=max_nfev)
         result = dataclasses.replace(result, noise_variance=variance, error_dof=runs.error_dof,
                                      noise_unit="run",
                                      robust_scale=runs.scale if runs.method == "huber" else None)
-        return _with_varying_scatter(result, runs, max_nfev) if varying and result.success else result
+        if varying and result.success:
+            return _with_varying_scatter(result, runs, max_nfev, p0 is None)
+        return result
     # No run-to-run scatter to go on: either one run per setting, or repeated runs that all
     # agree (a deterministic experiment). Each setting's mean is one observation, and the
     # scatter about the law stands for its error. With repeats that agree, that scatter belongs
@@ -545,8 +560,8 @@ def _usable_medians(runs: Runs) -> None:
     own = runs.own_variance
     if own is None or not np.all(np.isfinite(own)):
         raise ValueError(f"a median's error needs at least {MEDIAN_MIN_RUNS} runs at every setting")
-    if np.any(own <= 0):
-        raise ValueError("a setting's runs are all alike, so its median has no error to weigh it by")
+    if not np.any(own > 0):
+        raise ValueError("every setting's runs are all alike, so no median has an error to weigh it by")
 
 
 # =============================================================================
@@ -611,9 +626,10 @@ def _function_dof(z, nu, zbar, weights, estimated: bool) -> float:
     return 1.0 / (1.0 / total + lean * lean / szz)
 
 
-def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int) -> Fit:
+def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int, screened: bool) -> Fit:
     """The pooled fit with errors from a variance that follows the setting's mean, scored at the
-    constants that do best by those variances."""
+    constants that do best by those variances. `screened`: the pooled fit was looked at for terms
+    that cancel (one started from given constants is not, and neither is its score then)."""
     z = _covariate(runs.space, runs.centre)
     known = z is not None
     counts = runs.counts.astype(np.float64)
@@ -631,15 +647,15 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int) -> Fit:
     covariance = (influence * per[:, None]).T @ influence
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     estimated = bool(b != 0.0)
-    best, rss, sound = _at_its_best(result, runs, per, max_nfev, again=estimated)
+    tried = _at_its_best(result, runs, per, max_nfev, screened, again=estimated)
+    best, rss, sound = _least(tried)
     bic, aicc = information(rss, result.n_obs, result.n_fitted)
     dofs = [_function_dof(zs, nu, zbar, influence[:, j] ** 2 * per, estimated)
             for j in range(influence.shape[1])]
     design = {"kind": "values", "space": runs.space, "follows_mean": known, "summary": runs.method,
               "z": zs.tolist(), "s2": s2.tolist(), "nu": nu.tolist(), "counts": counts.tolist(),
-              "a": a, "b": b, "zbar": zbar, "influence": influence.tolist()}
-    if estimated:
-        design["best"] = [float(v) for v in best]
+              "a": a, "b": b, "zbar": zbar, "influence": influence.tolist(),
+              "best": [float(v) for v in best], "rss_reported": tried[0][1]}
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, error_dof=float(min(dofs)) if dofs else result.error_dof,
                                ill_conditioned=bool(result.ill_conditioned or not sound),
@@ -647,14 +663,14 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int) -> Fit:
                                dispersion_design=design)
 
 
-NOT_SOUND = "; its score is best where its terms cancel, or where the fit did not converge"
+NOT_SOUND = ("; its score is best where its terms cancel, where its constants cannot be told apart, or "
+             "where the fit did not converge")
 
 
-def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int,
-                 again: bool) -> Tuple[Sequence[float], float, bool]:
-    """(constants, sum of squares, sound): where the law does best by the variances `per` of the
-    settings' means. It is fitted `again` by them, from the reported constants, which stand where
-    that finds nothing better: so a law never scores worse than at those."""
+def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screened: bool,
+                 again: bool) -> List[Tuple[Sequence[float], float, bool]]:
+    """(constants, sum of squares by the variances `per` of the settings' means, sound) at the
+    reported constants and, when fitted `again` from there by those variances, at the best."""
     def squares(f):
         return float(np.sum((runs.centre - _on_link(f, [runs.x])[1]) ** 2 / per))
 
@@ -663,12 +679,13 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int,
         weights = 1.0 / np.sqrt(per)
     if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
         params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
-                                        runs.y, weights, runs.space, result.params, max_nfev)
+                                        runs.y, weights, runs.space, result.params, max_nfev, BETTERING)
         f = dataclasses.replace(result, params=tuple(params))
         _, singular = _covariance(_on_link(f, [runs.x])[2] * weights[:, None], 1.0)
-        terms = cancellation_ratio(_with_values(f.param_expression, f.param_symbols, params), runs.x, runs.y)
-        tried.append((f.params, squares(f), not (ill or singular or terms > ILL_CONDITIONED_RATIO)))
-    return _least(tried)
+        law = _with_values(f.param_expression, f.param_symbols, params)
+        cancels = screened and cancellation_ratio(law, runs.x, runs.y) > ILL_CONDITIONED_RATIO
+        tried.append((f.params, squares(f), not (ill or singular or cancels)))
+    return tried
 
 
 def _least(tried: Sequence[Tuple[Sequence[float], float, bool]]) -> Tuple[Sequence[float], float, bool]:

@@ -11,13 +11,14 @@ to take it, for the same fits:
                 until December 2026
     best        at the constants that make it least, as it is now
 
-The true law is fitted, and beside it one with a constant more that contains it. At its best the
-richer law comes out ahead only by what one spare constant buys, about chi-square on one degree of
-freedom, so it should hardly ever be 10 BIC points ahead, which is what research-loop takes for a
-decision. Nor should a wrong law with as many constants, for which ten points are a likelihood 150
-times as large; and that wrong law should itself be ten points behind as often as the runs can show
-it. The constants reported, their errors, the held-out test and lack of fit are the same either way
-(benchmark/scatter.py and medians.py are about those).
+The true law is fitted, and beside it one with a constant more (with groups, one more for each) that
+contains it. At its best the richer law comes out ahead only by what a spare constant buys, about
+chi-square on one degree of freedom, so it should hardly ever be 10 BIC points ahead, which is what
+research-loop takes for a decision. Nor should a wrong law with as many constants: if the variances
+were known, ten points would be a likelihood 150 times as large. And that wrong law should itself be
+ten points behind as often as the runs can show it. The constants reported, their errors, the
+held-out test and lack of fit are the same either way (benchmark/scatter.py and medians.py are
+about those).
 
 The situations, at 7 settings from 8 to 32 or 10 from 2 to 50. The scatter a power of the mean:
 
@@ -40,12 +41,24 @@ and not a power of the mean, which the fitted power then misdescribes:
 
 Each with its runs shared out in four ways: 3 at every setting, 5 at every setting, and 5 with 60
 at the two noisiest settings or at the two quietest (where the scatter is no power of the mean, at
-the two ends or at the two in the middle). Then, in three ways each:
+the two ends or at the two in the middle; where all settings are alike, at the two lowest or the two
+highest). Then, in three ways each:
 
     medians             "line, absolute" summarised by medians: 12 runs a setting, or 12 with 60
                         at the two noisiest or the two quietest
     groups              three lines of their own, 3 x + 2, 4.5 x + 3 and 6 x + 4, fitted at once
                         with the noise of "line, absolute", nothing shared
+
+What the change costs, where the law with the constant more is the true one, and is to be found ten
+points ahead of the straight line:
+
+    bent, 15%           10 + 6 x^0.6 with 15% scatter, on the linear scale, 2 to 50
+    bent, 30%           the same with 30%
+
+And a true law that is refused now and again, before as well as after, because its terms cancel (a
+law is refused when a term is ten times the signal, as in any imitation of a logarithm by a power):
+
+    near a logarithm    200 - 100 x^0.15 with 15% scatter, on the linear scale, 2 to 50
 
 Draws are seeded by (salt, situation, plan, replicate).
 """
@@ -116,6 +129,13 @@ SITUATIONS = {
                 "draw": _normal(lambda m, x: 0.8), "summary": "median"},
     "groups": {**LINE, "space": "log", "x": WIDE, "mean": lambda x: 3.0 * x + 2.0, "noisy": "low",
                "draw": _normal(lambda m, x: 0.8), "groups": {"first": 1.0, "second": 1.5, "third": 2.0}},
+    "bent, 15%": {**LINE, "wrong": None, "space": "linear", "x": WIDE, "mean": lambda x: 10.0 + 6.0 * x ** 0.6,
+                  "noisy": "high", "draw": _normal(lambda m, x: 0.15 * m), "asks": "richer"},
+    "bent, 30%": {**LINE, "wrong": None, "space": "linear", "x": WIDE, "mean": lambda x: 10.0 + 6.0 * x ** 0.6,
+                  "noisy": "high", "draw": _normal(lambda m, x: 0.3 * m), "asks": "richer"},
+    "near a logarithm": {"law": "shifted_power", "richer": None, "wrong": None, "space": "linear", "x": WIDE,
+                         "mean": lambda x: 200.0 - 100.0 * x ** 0.15, "noisy": "low",
+                         "draw": _normal(lambda m, x: 0.15 * m), "asks": "refused"},
 }
 
 
@@ -159,7 +179,7 @@ def cell(name: str, plan: str, replicates: int, salt: int) -> dict:
     s = SITUATIONS[name]
     x = np.repeat(s["x"], shares(plan, s))
     told = {w: {"n": 0, "ruled_out": 0, "by_wrong": 0, "wrong_out": 0} for w in WAYS}
-    refused = skipped = 0
+    refused = newly = skipped = 0
     for replicate in range(replicates):
         rng = np.random.default_rng([salt, list(SITUATIONS).index(name), PLANS.index(plan), replicate])
         mean = s["mean"](x)
@@ -169,7 +189,7 @@ def cell(name: str, plan: str, replicates: int, salt: int) -> dict:
             continue
         runs = {g: summarise(x, v, space=s["space"], summary=s.get("summary", "mean")) for g, v in y.items()}
         if s.get("groups"):
-            fits = {k: fit_group_runs(s[k], runs, scatter="varying") for k in ("law", "richer", "wrong")}
+            fits = {k: fit_group_runs(s[k], runs, scatter="varying") for k in ("law", "richer", "wrong") if s[k]}
         else:
             runs = runs[""]
             fits = {k: fit_runs(s[k], runs, varying=True) for k in ("law", "richer", "wrong") if s[k]}
@@ -178,7 +198,8 @@ def cell(name: str, plan: str, replicates: int, salt: int) -> dict:
             continue
         scores = {"reported": {k: as_reported(f, runs) for k, f in fits.items()},
                   "best": {k: (f.bic, f.ill_conditioned) for k, f in fits.items()}}
-        refused += bool(scores["best"]["law"][1] and not scores["reported"]["law"][1])
+        refused += bool(scores["reported"]["law"][1])
+        newly += bool(scores["best"]["law"][1] and not scores["reported"]["law"][1])
         for way, score in scores.items():
             ahead = {k: score["law"][0] - bic for k, (bic, ill) in score.items() if math.isfinite(bic) and not ill}
             c = told[way]
@@ -187,32 +208,38 @@ def cell(name: str, plan: str, replicates: int, salt: int) -> dict:
             c["by_wrong"] += ahead.get("wrong", -math.inf) >= MARGIN
             c["wrong_out"] += ahead.get("wrong", math.inf) <= -MARGIN
     n = max(told["best"]["n"], 1)
-    return {"situation": name, "plan": plan, "follows": s["noisy"] != "ends", "skipped": skipped,
-            "questions": told["best"]["n"], "newly_refused": refused / n,
-            **{way: {"ruled_out": c["ruled_out"] / n, "by_wrong": c["by_wrong"] / n if s["wrong"] else None,
-                     "wrong_out": c["wrong_out"] / n if s["wrong"] else None} for way, c in told.items()}}
+    share = lambda c, k, asked: c[k] / n if asked else None  # noqa: E731
+    return {"situation": name, "plan": plan, "follows": s["noisy"] != "ends", "asks": s.get("asks", "law"),
+            "skipped": skipped, "questions": told["best"]["n"], "refused": refused / n, "newly_refused": newly / n,
+            **{way: {"ruled_out": share(c, "ruled_out", s["richer"]), "by_wrong": share(c, "by_wrong", s["wrong"]),
+                     "wrong_out": share(c, "wrong_out", s["wrong"])} for way, c in told.items()}}
 
 
 def judge(result: dict, marks: dict) -> dict:
-    cells = [c for c in result["cells"] if c["follows"]]
-    others = [c for c in result["cells"] if not c["follows"]]
+    asked = [c for c in result["cells"] if c["asks"] == "law"]
+    cells, others = [c for c in asked if c["follows"]], [c for c in asked if not c["follows"]]
     best = lambda key: [c["best"][key] for c in cells if c["best"][key] is not None]  # noqa: E731
     fault = lambda name: float(np.mean([c["reported"]["ruled_out"] for c in cells if c["situation"] == name  # noqa: E731
                                         and c["plan"] != "60 at the quiet end"]))
+    one = lambda name, plan, key: next(c["best"][key] for c in result["cells"]  # noqa: E731
+                                       if (c["situation"], c["plan"]) == (name, plan))
     checks = {
-        "ruled_out_cell_max": (max(best("ruled_out")), "<=", marks["ruled_out_cell_max"]),
-        "ruled_out_mean": (float(np.mean(best("ruled_out"))), "<=", marks["ruled_out_mean"]),
-        "by_wrong_cell_max": (max(best("by_wrong")), "<=", marks["by_wrong_cell_max"]),
-        "by_wrong_mean": (float(np.mean(best("by_wrong"))), "<=", marks["by_wrong_mean"]),
-        "reported_line_min": (fault("line, absolute"), ">=", marks["reported_line_min"]),
-        "reported_medians_min": (fault("medians"), ">=", marks["reported_medians_min"]),
-        "reported_groups_min": (fault("groups"), ">=", marks["reported_groups_min"]),
-        "others_ruled_out_more": (max(c["best"]["ruled_out"] - c["reported"]["ruled_out"] for c in others), "<=",
-                                  marks["others_ruled_out_more"]),
-        "newly_refused_max": (max(c["newly_refused"] for c in result["cells"]), "<=", marks["newly_refused_max"]),
+        "ruled_out_cell_max": (max(best("ruled_out")), "<="),
+        "ruled_out_mean": (float(np.mean(best("ruled_out"))), "<="),
+        "by_wrong_cell_max": (max(best("by_wrong")), "<="),
+        "by_wrong_mean": (float(np.mean(best("by_wrong"))), "<="),
+        "wrong_out_mean": (float(np.mean(best("wrong_out"))), ">="),
+        "wrong_out_line_15": (one("line, 15%", "5 each", "wrong_out"), ">="),
+        "bent_15_found": (one("bent, 15%", "5 each", "ruled_out"), ">="),
+        "reported_line_min": (fault("line, absolute"), ">="),
+        "reported_medians_min": (fault("medians"), ">="),
+        "reported_groups_min": (fault("groups"), ">="),
+        "others_ruled_out_more": (max(c["best"]["ruled_out"] - c["reported"]["ruled_out"] for c in others), "<="),
+        "newly_refused_max": (max(c["newly_refused"] for c in asked), "<="),
     }
     out = {}
-    for name, (value, op, mark) in checks.items():
+    for name, (value, op) in checks.items():
+        mark = marks[name]
         out[name] = {"value": value, "op": op, "mark": mark, "passed": bool(value <= mark if op == "<=" else value >= mark)}
     return {"passed": all(c["passed"] for c in out.values()), "checks": out}
 
@@ -233,13 +260,25 @@ def render(result: dict) -> str:
         "| Situation | Runs | True law ruled out by one that contains it | by a wrong one | Wrong law ruled out | "
         "Newly refused |", "| --- | --- | --- | --- | --- | --- |"]
     show = lambda v: "-" if v is None else f"{v:.1%}"  # noqa: E731
-    for c in result["cells"]:
+    for c in [c for c in result["cells"] if c["asks"] == "law"]:
         plan = c["plan"].replace("5 each", "12 each") if c["situation"] == "medians" else c["plan"]
         if not c["follows"]:
             plan = plan.replace("the noisy end", "the two ends").replace("the quiet end", "the middle")
         lines.append(f"| {c['situation']}{'' if c['follows'] else ' (no power of the mean)'} | {plan} | " + " | ".join(
             f"{show(c['reported'][k])} / {show(c['best'][k])}" for k in ("ruled_out", "by_wrong", "wrong_out"))
             + f" | {show(c['newly_refused'])} |")
+    bent = [c for c in result["cells"] if c["asks"] == "richer"]
+    if bent:
+        lines += ["", "Where the law with a constant more is the true one: how often it is found, ten points ahead of the "
+                  "straight line.", "", "| Situation | Runs | Found |", "| --- | --- | --- |"]
+        lines += [f"| {c['situation']} | {c['plan']} | {show(c['reported']['ruled_out'])} / {show(c['best']['ruled_out'])} |"
+                  for c in bent]
+    near = [c for c in result["cells"] if c["asks"] == "refused"]
+    if near:
+        lines += ["", "A true law whose terms nearly cancel: how often it was refused as ill-conditioned already, and how "
+                  "often it is now and was not.", "", "| Situation | Runs | Refused before | Newly refused |",
+                  "| --- | --- | --- | --- |"]
+        lines += [f"| {c['situation']} | {c['plan']} | {show(c['refused'])} | {show(c['newly_refused'])} |" for c in near]
     lines += ["", f"Kepler {result['code']['commit']} (uncommitted changes: {result['code']['dirty']}), "
               f"Python {result['python']}, {result['seconds']:.0f} s.", ""]
     return "\n".join(lines)
@@ -259,7 +298,7 @@ def main(argv=None) -> None:
         for plan in plans(SITUATIONS[name]):
             cells.append(cell(name, plan, args.replicates, args.salt))
             c = cells[-1]
-            print(f"{name}, {plan}: ruled out {c['reported']['ruled_out']:.3f} / {c['best']['ruled_out']:.3f} "
+            print(f"{name}, {plan}: ruled out {c['reported']['ruled_out']} / {c['best']['ruled_out']} "
                   f"({time.time() - began:.0f} s)", file=sys.stderr, flush=True)
     result = {"salt": args.salt, "replicates": args.replicates, "cells": cells, "code": _commit(),
               "python": platform.python_version(), "seconds": time.time() - began}

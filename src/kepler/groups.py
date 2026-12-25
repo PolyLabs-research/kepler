@@ -31,7 +31,9 @@ do not depend on the variances. Their covariance is the sandwich sum_i (v_i / n_
 a_i how far the constants move for an error in setting i's mean, which for one pooled variance
 is the usual s^2 (J^T N J)^-1. A fit's score (its rss, BIC and AICc) is taken at the constants that
 do best by the variances, as in `kepler.runs` ("Scatter that follows the mean" there says why);
-for one pooled variance those are the reported ones.
+for one pooled variance those are the reported ones. A joint fit is not looked at for terms that
+cancel, as a fit of one group is: it is flagged only when its constants cannot be told apart or
+it did not converge.
 
 Is a constant shared? The classical test of a tie, the extra sum of squares: D is how much the
 count-weighted sum of squares about the law rises when the constants are tied across the
@@ -388,7 +390,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
         "anchor": anchored,
     }
     if scatter == "varying":
-        design["best"] = [float(v) for v in best]
+        design.update(best=[float(v) for v in best], rss_reported=tried[0][1])
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
                                bic=bic, aicc=aicc, noise_variance=pooled,
                                ill_conditioned=bool(result.ill_conditioned or not sound),

@@ -45,7 +45,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
+from kepler.refine import BETTERING, NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
 
 
 @dataclass(eq=False)
@@ -287,7 +287,8 @@ def fit_groups(
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
     if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev)
+        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev,
+                         TOLERANCES if p0 is None else BETTERING)
     lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
     return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev)
 
@@ -302,7 +303,7 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev) -> GroupFit:
+def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, tolerances) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
@@ -331,7 +332,7 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         return np.where(np.isfinite(j), j, 0.0)
 
     sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev,
-                        **TOLERANCES)
+                        **tolerances)
     theta = sol.x
     resid = (on_space(theta) - target) * weights
     if not np.all(np.isfinite(resid)):

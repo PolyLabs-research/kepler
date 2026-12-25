@@ -132,6 +132,12 @@ def test_runs_that_repeat_exactly_have_no_scatter(space):
         f = fit_runs("power", runs, varying=varying)
         assert f.noise_unit == "setting" and lack_of_fit(f, runs) is None
         assert heldout_test(f, summarise(new_x, 0.1 * new_x ** 0.7, space=space)).p > 0.01
+    # the same from ready-made means and sums of squares, and with robust summaries
+    ready = Runs.from_summaries(runs.x, runs.counts, runs.centre + 1e-17, np.full(6, 1e-34), space=space)
+    assert ready.variance == 0.0
+    nearly = 0.1 * x ** 0.7
+    nearly[4] = np.nextafter(nearly[4], 1.0)
+    assert not summarise(x, nearly, space=space, robust=True).variance
     # some settings alike and others not: the alike ones say so, and the rest is as it was
     y = np.where(x < 4, 0.1 * x, 0.1 * x + np.tile([-0.01, 0.0, 0.01], 6))
     some = summarise(x, y)
@@ -139,6 +145,27 @@ def test_runs_that_repeat_exactly_have_no_scatter(space):
     assert some.centre.tolist() == pytest.approx((0.1 * np.array([1.0, 2, 3, 5, 8, 13])).tolist())
     with pytest.raises(ValueError, match="all alike"):
         fit_runs("power", summarise(np.repeat([1.0, 2, 3], 12), np.repeat([0.1, 0.2, 0.3], 12), summary="median"))
+
+
+def test_a_scatter_of_a_part_in_1e13_is_a_scatter():
+    """A frequency of 10 MHz read to a few microhertz: more than rounding, and no exact repeat."""
+    rng = np.random.default_rng(41)
+    x = np.repeat([1.0, 2, 3, 4, 5, 6, 7], 5)
+    failed = 0
+    for _ in range(20):
+        runs = summarise(x, 1e7 + 0.5 * x + 3e-6 * rng.standard_normal(len(x)))
+        assert np.all(runs.within > 0)
+        failed += lack_of_fit(fit_runs("linear", runs), runs).p < 0.01
+    assert failed <= 2
+
+
+def test_medians_accept_a_setting_that_repeats_exactly():
+    rng = np.random.default_rng(42)
+    x = np.repeat([1.0, 2, 3, 5, 8, 13], 12)
+    y = 4.0 * x ** 0.7 * np.exp(0.05 * rng.standard_normal(len(x)))
+    y[x == 3.0] = 4.0 * 3.0 ** 0.7
+    f = fit_runs("power", summarise(x, y, space="log", summary="median"))
+    assert f.success and f.value("b") == pytest.approx(0.7, abs=0.05) and f.error("b") > 0
 
 
 def test_lack_of_fit_tells_a_wrong_shape_from_the_right_one():
@@ -377,7 +404,8 @@ def test_only_the_score_is_taken_where_the_law_does_best():
     best = f.dispersion_design["best"]
     assert f.rss == pytest.approx(_scored_at(f, runs, best), rel=1e-9)
     assert f.bic == pytest.approx(f.rss + 2 * math.log(10))
-    assert f.rss < _scored_at(f, runs, f.params)
+    assert f.dispersion_design["rss_reported"] == pytest.approx(_scored_at(f, runs, f.params), rel=1e-9)
+    assert f.rss < f.dispersion_design["rss_reported"]
     for i in range(2):  # the least there is: any step away from it is worse
         for step in (0.99, 1.01):
             assert _scored_at(f, runs, [v * step if j == i else v for j, v in enumerate(best)]) > f.rss
@@ -419,6 +447,26 @@ def test_a_law_that_owes_its_score_to_cancelling_terms_is_flagged():
     assert flagged >= 5
 
 
+def test_a_law_started_from_given_constants_is_not_refused_by_chance():
+    """A line over calendar years is 2 terms of 1987 that leave 10: refused when Kepler starts it,
+    accepted when the caller does, and never the one or the other by the luck of the draw."""
+    rng = np.random.default_rng(43)
+    x = np.repeat(np.arange(1990.0, 2021.0, 5.0), 5)
+    given = set()
+    for _ in range(12):
+        runs = summarise(x, 3.0 + (x - 1990.0) + 0.3 * rng.standard_normal(len(x)), space="log")
+        given.add(fit_runs("linear", runs, varying=True, p0=[1.0, -1987.0]).ill_conditioned)
+    assert given == {False}
+
+
+def test_the_score_s_constants_are_always_there():
+    rng = np.random.default_rng(44)
+    x = np.repeat([1.0, 2, 3, 4, 5], 4)
+    across = fit_runs("linear", summarise(x, (x - 3.0) + 0.3 * rng.standard_normal(20)), varying=True)
+    design = across.dispersion_design
+    assert design["b"] == 0.0 and design["best"] == list(across.params) and design["rss_reported"] == across.rss
+
+
 def test_the_score_needs_no_starting_guess_and_takes_equations():
     rng = np.random.default_rng(39)
     x = np.repeat([1.0, 2, 3, 5, 8, 12, 18, 25], 6)
@@ -435,10 +483,11 @@ def test_the_score_needs_no_starting_guess_and_takes_equations():
 
 
 @pytest.mark.parametrize("law,space", [("power", "log"), ("power", "linear"), ("linear", "linear"),
-                                       ("shifted_power", "log")])
-def test_the_errors_are_the_same_in_every_unit_of_y(law, space):
+                                       ("linear", "log"), ("logarithmic", "log"), ("shifted_power", "log")])
+def test_a_fit_says_the_same_in_every_unit_of_y(law, space):
     """An amplitude of 1e-9 or 1e9 beside an exponent: the exponent's error used to come out as
-    1e-20 or a tenth of itself, and a true law was then rejected."""
+    1e-20 or a tenth of itself, and a true law was then rejected. A line in log space stopped at
+    its starting guess in units of 1e9, and a score in units of 1e17 at the reported constants."""
     rng = np.random.default_rng(40)
     x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
     y = 2.5 * x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(x))
@@ -446,8 +495,11 @@ def test_the_errors_are_the_same_in_every_unit_of_y(law, space):
     new_y = 2.5 * new_x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(new_x))
     one = fit_runs(law, summarise(x, y, space=space), varying=True)
     p = heldout_test(one, summarise(new_x, new_y, space=space)).p
-    for unit in (1e-6, 1e6, 1e9):
+    for unit in (1e-15, 1e-9, 1e-6, 1e6, 1e9, 1e18):
         other = fit_runs(law, summarise(x, y * unit, space=space), varying=True)
+        assert other.ill_conditioned == one.ill_conditioned and other.rss == pytest.approx(one.rss, rel=1e-6)
+        assert np.asarray(predict(other, [5.0, 90.0])[0]) / unit == pytest.approx(
+            np.asarray(predict(one, [5.0, 90.0])[0]), rel=1e-5)
         assert np.array(other.stderr) / np.abs(other.params) == pytest.approx(
             np.array(one.stderr) / np.abs(one.params), rel=0.01)
         assert heldout_test(other, summarise(new_x, new_y * unit, space=space)).p == pytest.approx(p, abs=0.02)
