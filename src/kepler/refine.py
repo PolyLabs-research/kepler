@@ -56,6 +56,9 @@ _PENALTY = 1e6
 # the constant), so they keep SciPy's defaults: tighter tolerances there cannot be met, and the
 # fit runs to its evaluation limit.
 TOLERANCES = {"ftol": 1e-15, "xtol": 1e-15, "gtol": 1e-15}
+# gtol is a limit on the gradient itself, which goes as one over the unit of y: with y of 1e17 it is
+# met wherever the fit starts. A fit that starts at an answer and is to better it does without.
+BETTERING = {**TOLERANCES, "gtol": None}
 # A residual that is not finite (a law outside its domain) is replaced by a penalty, and a finite
 # one is clipped to the same limit. The limit was an absolute 1e6, which flattened the cost
 # wherever a law's residuals are larger than that: NIST's MGH10 has residuals of 1.7e7 at its

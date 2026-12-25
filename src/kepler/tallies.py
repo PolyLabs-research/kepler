@@ -56,7 +56,9 @@ Pearson estimate at its mean count per run (psi = 0 is the one dispersion above;
 negative binomial). The law's constants are the Poisson fit's, which does not depend on the
 dispersion; their covariance is the sandwich A^-1 (sum D_i M_i g_i g_i^T) A^-1, linear in each
 setting's dispersion, and laws are ranked by the Poisson log-likelihood with each setting's
-part over its D. In the held-out test the function is fitted again to the
+part over its D (at the Poisson fit's constants, which are not quite the best for that score: it
+hardly matters unless D differs a great deal between the settings; "Scatter that follows the
+mean" in kepler.runs says where it does). In the held-out test the function is fitted again to the
 fit settings' runs and the new settings' runs together, so that the new settings' variances come
 from a function fitted over counts as large as theirs and not extended to them: with few runs
 the slope is too uncertain to extend (a first version did, and a true law still failed four
@@ -82,7 +84,7 @@ from typing import Optional, Sequence
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import Fit, Skeleton, _on_link, fit, information, predict_covariance
+from kepler.fitting import Fit, Skeleton, _influence, _on_link, fit, information, predict_covariance
 
 KINDS = ("successes", "counts")
 
@@ -287,7 +289,7 @@ def fit_tally(skeleton: Skeleton, tallies: Tallies, *, growing: bool = True,
         _, link, g = _on_link(result, [tallies.x])
         M = tallies.size * np.exp(link)
         D = np.maximum(phi + psi * tallies.mean_run, FLOOR)
-        influence = (g @ np.linalg.pinv((g * M[:, None]).T @ g)) * np.sqrt(M)[:, None]
+        influence = _influence(g, M) / np.sqrt(M)[:, None]
         covariance = (influence * D[:, None]).T @ influence
         with np.errstate(all="ignore"):
             neg2 = float(np.sum(2.0 * (M - tallies.total * np.log(M)) / D))

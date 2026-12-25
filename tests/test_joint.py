@@ -87,6 +87,15 @@ def test_a_threshold_shared_across_sizes_by_binomial_counts():
     assert joint.n_obs == 33 * 40
 
 
+def test_a_joint_fit_may_start_from_given_constants():
+    L, T, group, err = growth([20.0, 27.0, 35.0], [0.35] * 3)
+    f = fit_groups("power", L, T, group, shared=("b",), sigma=err, absolute_sigma=True)
+    again = fit_groups("power", L, T, group, shared=("b",), sigma=err, absolute_sigma=True, p0=[9.0, 9.0, 9.0, 0.5])
+    assert again.params == pytest.approx(f.params) and again.param_names == f.param_names
+    with pytest.raises(ValueError, match="p0 has 2 values but the fit has 4 constants"):
+        fit_groups("power", L, T, group, shared=("b",), sigma=err, p0=[1.0, 2.0])
+
+
 def test_bad_input_is_refused():
     L, T, group, err = growth([20.0, 27.0, 35.0], [0.35] * 3)
     with pytest.raises(ValueError, match="no constant c"):

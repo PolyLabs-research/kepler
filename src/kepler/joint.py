@@ -45,7 +45,7 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
+from kepler.refine import BETTERING, NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
 
 
 @dataclass(eq=False)
@@ -215,10 +215,12 @@ def fit_groups(
     censored=None,
     absolute_sigma: bool = False,
     inflate: bool = False,
+    p0: Optional[Sequence[float]] = None,
     max_nfev: int = 2000,
 ) -> GroupFit:
     """Fit `skeleton` (a law name or Law) to every group at once, the `shared` constants common
-    to all groups and the rest per group (see the module docstring)."""
+    to all groups and the rest per group (see the module docstring). `p0`: starting constants in
+    the order of the fit's `param_names`, instead of each group's own fit."""
     law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
     shared = tuple(p for p in law.params if p in set(shared)) + tuple(p for p in shared if p not in law.params)
     y_arr = np.asarray(y, dtype=np.float64).ravel()
@@ -231,30 +233,36 @@ def fit_groups(
     gaussian = likelihood == "gaussian"
     name = f"{law.name} ({'shared ' + ', '.join(shared) if shared else 'nothing shared'})"
 
-    # Start: each group fitted on its own; a shared constant starts at their median.
-    kw = dict(likelihood=likelihood)
-    if gaussian:
-        kw.update(space=space, absolute_sigma=absolute_sigma)
-    own = []
-    for g in range(len(groups)):
-        rows = gidx == g
-        xg = cols[0][rows] if law.variables == ("x",) else {v: c[rows] for v, c in zip(law.variables, cols)}
-        try:
-            f = fit(law, xg, y_arr[rows], sigma=_sub(sigma, rows) if gaussian else None,
-                    trials=_sub(trials, rows), exposure=_sub(exposure, rows), censored=_sub(censored, rows), **kw)
-            own.append(list(f.params) if f.success and np.all(np.isfinite(f.params)) else None)
-        except ValueError:
-            own.append(None)
-    fallback = law.initial(xdata, y_arr if gaussian else make(likelihood, y_arr, trials=trials, exposure=exposure,
-                                                              censored=censored).observed())
-    start = np.zeros(len(layout.names))
-    for j, p in enumerate(law.params):
-        values = [o[j] if o is not None else fallback[j] for o in own]
-        if p in shared:
-            start[layout.index[0, j]] = float(np.median(values))
-        else:
-            for g in range(len(groups)):
-                start[layout.index[g, j]] = values[g]
+    if p0 is not None:
+        start = np.asarray(p0, dtype=np.float64).ravel()
+        if len(start) != len(layout.names):
+            raise ValueError(f"p0 has {len(start)} values but the fit has {len(layout.names)} constants "
+                             f"({', '.join(layout.names)})")
+    else:  # each group fitted on its own; a shared constant starts at their median
+        kw = dict(likelihood=likelihood)
+        if gaussian:
+            kw.update(space=space, absolute_sigma=absolute_sigma)
+        own = []
+        for g in range(len(groups)):
+            rows = gidx == g
+            xg = cols[0][rows] if law.variables == ("x",) else {v: c[rows] for v, c in zip(law.variables, cols)}
+            try:
+                f = fit(law, xg, y_arr[rows], sigma=_sub(sigma, rows) if gaussian else None,
+                        trials=_sub(trials, rows), exposure=_sub(exposure, rows), censored=_sub(censored, rows),
+                        **kw)
+                own.append(list(f.params) if f.success and np.all(np.isfinite(f.params)) else None)
+            except ValueError:
+                own.append(None)
+        fallback = law.initial(xdata, y_arr if gaussian else make(likelihood, y_arr, trials=trials,
+                                                                  exposure=exposure, censored=censored).observed())
+        start = np.zeros(len(layout.names))
+        for j, p in enumerate(law.params):
+            values = [o[j] if o is not None else fallback[j] for o in own]
+            if p in shared:
+                start[layout.index[0, j]] = float(np.median(values))
+            else:
+                for g in range(len(groups)):
+                    start[layout.index[g, j]] = values[g]
 
     expr, symbols = law.parametrized()
     value, grad = _gradient_fn(expr, symbols, _variable_symbols(law.variables))
@@ -279,7 +287,8 @@ def fit_groups(
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
     if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev)
+        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev,
+                         TOLERANCES if p0 is None else BETTERING)
     lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
     return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev)
 
@@ -294,7 +303,7 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev) -> GroupFit:
+def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, tolerances) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
@@ -323,7 +332,7 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         return np.where(np.isfinite(j), j, 0.0)
 
     sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev,
-                        **TOLERANCES)
+                        **tolerances)
     theta = sol.x
     resid = (on_space(theta) - target) * weights
     if not np.all(np.isfinite(resid)):

@@ -90,7 +90,9 @@ class Fit:
 
     `rmse` and `r2` are unweighted, in linear space, for people. `rss`, `r2_fit` and `bic`
     are in the fit space (weighted residuals, linear or log): what least squares minimised
-    and what ranking compares."""
+    and what ranking compares. Fits to runs whose scatter varies are the exception: their `rss` and
+    `bic` are taken at other constants than `params` ("Scatter that follows the mean" in
+    kepler.runs)."""
 
     name: str
     formula: str
@@ -330,6 +332,18 @@ def _covariance(jac: np.ndarray, s2: float) -> Tuple[np.ndarray, bool]:
         return np.full((k, k), np.inf), True
     cov = (vt.T / s ** 2) @ vt
     return cov * s2, False
+
+
+def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """How far each constant of a weighted least-squares fit moves for an error in each row (a row
+    each, a column per constant): W G (G^T W G)^-1, G the law's gradient in its constants. It is
+    worked out from the rows and not from G^T W G, with G's columns brought to one size: with
+    constants of very different sizes, an amplitude of 1e-8 beside an exponent, that inverse
+    drops the smaller direction, and the exponent's error with it."""
+    root = np.sqrt(weight)[:, None]
+    size = np.max(np.abs(root * g), axis=0)
+    size = np.where(np.isfinite(size) & (size > 0), size, 1.0)
+    return np.linalg.pinv(root * (g / size)).T * root / size
 
 
 def information(neg2loglik: float, n: int, k: int) -> Tuple[float, float]:
@@ -585,7 +599,8 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
     return parts(list(fit_result.params))[1]
 
 
-def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
+def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev,
+                   tolerances=TOLERANCES):
     """Weighted least squares for any number of variables: (constants, ill-conditioned, message)."""
     value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
     target = np.log(y) if space == "log" else y
@@ -613,7 +628,7 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
 
     try:
         sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac=jacobian, method="trf",
-                            x_scale="jac", max_nfev=max_nfev, **TOLERANCES)
+                            x_scale="jac", max_nfev=max_nfev, **tolerances)
     except Exception as exc:  # scipy raises on a non-finite start
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
     if sol.status == 0:  # the evaluation limit, not a converged fit

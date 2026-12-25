@@ -6,6 +6,7 @@ import pytest
 from scipy import stats
 
 from kepler import (
+    Law,
     Runs,
     fit_runs,
     heldout_statistic,
@@ -118,6 +119,67 @@ def test_repeats_that_all_agree_count_as_one_observation_per_setting():
     test = heldout_test(f, summarise([6.0] * 3, [12.08] * 3))
     one = heldout_test(f, summarise([6.0], [12.08]))
     assert test.d2 == pytest.approx(one.d2)
+
+
+@pytest.mark.parametrize("space", ["linear", "log"])
+def test_runs_that_repeat_exactly_have_no_scatter(space):
+    """Three runs of 0.1 have a mean of 0.10000000000000002: taken for scatter, that made an exactly
+    right law fail its lack of fit and its held-out test at 1e-9."""
+    x, new_x = np.repeat([1.0, 2, 3, 5, 8, 13], 3), np.repeat([20.0, 30], 3)
+    runs = summarise(x, 0.1 * x ** 0.7, space=space)
+    assert runs.within.tolist() == [0.0] * 6 and runs.variance == 0.0
+    for varying in (False, True):
+        f = fit_runs("power", runs, varying=varying)
+        assert f.noise_unit == "setting" and lack_of_fit(f, runs) is None
+        assert heldout_test(f, summarise(new_x, 0.1 * new_x ** 0.7, space=space)).p > 0.01
+    # the same from ready-made means and sums of squares, and with robust summaries
+    ready = Runs.from_summaries(runs.x, runs.counts, runs.centre + 1e-17, np.full(6, 1e-34), space=space)
+    assert ready.variance == 0.0
+    nearly = 0.1 * x ** 0.7
+    nearly[4] = np.nextafter(nearly[4], 1.0)
+    assert not summarise(x, nearly, space=space, robust=True).variance
+    # some settings alike and others not: the alike ones say so, and the rest is as it was
+    y = np.where(x < 4, 0.1 * x, 0.1 * x + np.tile([-0.01, 0.0, 0.01], 6))
+    some = summarise(x, y)
+    assert some.within[:3].tolist() == [0.0] * 3 and np.all(some.within[3:] > 1e-5)
+    assert some.centre.tolist() == pytest.approx((0.1 * np.array([1.0, 2, 3, 5, 8, 13])).tolist())
+    with pytest.raises(ValueError, match="all alike"):
+        fit_runs("power", summarise(np.repeat([1.0, 2, 3], 12), np.repeat([0.1, 0.2, 0.3], 12), summary="median"))
+
+
+def test_a_sum_taken_in_another_order_is_the_same_number():
+    """Runs of a computation whose terms are added in any order differ in their last digits, also
+    where the result is 0: no scatter to judge an exactly right law by."""
+    rng = np.random.default_rng(45)
+    terms = rng.standard_normal(21)
+    terms -= terms.sum() / 21
+    x = np.repeat(np.arange(-3.0, 5.0), 5)
+    y = np.array([v + 1.0 * sum(rng.permutation(terms)) for v in 0.7 * x])
+    assert len(set(y[:5])) > 1  # they do differ
+    runs = summarise(x, y)
+    assert runs.variance == 0.0 and runs.within.tolist() == [0.0] * 8
+    assert lack_of_fit(fit_runs("linear", runs), runs) is None
+
+
+def test_a_scatter_of_a_part_in_1e13_is_a_scatter():
+    """A frequency of 10 MHz read to a few microhertz: more than rounding, and no exact repeat."""
+    rng = np.random.default_rng(41)
+    x = np.repeat([1.0, 2, 3, 4, 5, 6, 7], 5)
+    failed = 0
+    for _ in range(20):
+        runs = summarise(x, 1e7 + 0.5 * x + 3e-6 * rng.standard_normal(len(x)))
+        assert np.all(runs.within > 0)
+        failed += lack_of_fit(fit_runs("linear", runs), runs).p < 0.01
+    assert failed <= 2
+
+
+def test_medians_accept_a_setting_that_repeats_exactly():
+    rng = np.random.default_rng(42)
+    x = np.repeat([1.0, 2, 3, 5, 8, 13], 12)
+    y = 4.0 * x ** 0.7 * np.exp(0.05 * rng.standard_normal(len(x)))
+    y[x == 3.0] = 4.0 * 3.0 ** 0.7
+    f = fit_runs("power", summarise(x, y, space="log", summary="median"))
+    assert f.success and f.value("b") == pytest.approx(0.7, abs=0.05) and f.error("b") > 0
 
 
 def test_lack_of_fit_tells_a_wrong_shape_from_the_right_one():
@@ -332,6 +394,126 @@ def test_varying_scatter_falls_back_to_one_variance_where_it_must():
         fit_runs("linear", summarise(x, x + rng.standard_normal(len(x)), robust=True), varying=True)
     single = summarise([1.0, 2, 3, 4], [2.0, 4.1, 5.9, 8.2])  # no repeated runs: nothing to follow
     assert fit_runs("linear", single, varying=True).dispersion_design is None
+
+
+def _scored_at(f, runs, params):
+    """The sum of squares a fit's score is made of, at some constants."""
+    design = f.dispersion_design
+    v = np.exp(design["a"] + design["b"] * (np.array(design["z"]) - design["zbar"]))
+    law = f.param_expression.subs(dict(zip(f.param_symbols, params)))
+    at = np.array([float(law.subs(next(iter(law.free_symbols)), x)) if law.free_symbols else float(law)
+                   for x in runs.x])
+    return float(np.sum(np.array(design["counts"]) * (runs.centre - (np.log(at) if runs.space == "log" else at)) ** 2 / v))
+
+
+def test_only_the_score_is_taken_where_the_law_does_best():
+    """A straight line with the same error everywhere, fitted in log space, where that error is 10%
+    at one end and half a per cent at the other: the constants and their errors are the pooled
+    way's, and the score is no worse than at them and no better than at its own."""
+    rng = np.random.default_rng(36)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
+    runs = summarise(x, 3.0 * x + 2.0 + 0.8 * rng.standard_normal(len(x)), space="log")
+    f = fit_runs("linear", runs, varying=True)
+    assert f.params == fit_runs("linear", runs).params
+    best = f.dispersion_design["best"]
+    assert f.rss == pytest.approx(_scored_at(f, runs, best), rel=1e-9)
+    assert f.bic == pytest.approx(f.rss + 2 * math.log(10))
+    assert f.dispersion_design["rss_reported"] == pytest.approx(_scored_at(f, runs, f.params), rel=1e-9)
+    assert f.rss < f.dispersion_design["rss_reported"]
+    for i in range(2):  # the least there is: any step away from it is worse
+        for step in (0.99, 1.01):
+            assert _scored_at(f, runs, [v * step if j == i else v for j, v in enumerate(best)]) > f.rss
+    # lack of fit is still about the reported constants
+    assert lack_of_fit(f, runs).statistic == pytest.approx(_scored_at(f, runs, f.params) / 8)
+
+
+def test_a_true_law_is_not_ruled_out_by_one_that_contains_it():
+    """The same line against c + a x^b, which is the line when b = 1. Scored at the reported
+    constants the line was 10 BIC points behind in 9 of these 60; at its best in none."""
+    rng = np.random.default_rng(37)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
+    was = now = 0
+    for _ in range(60):
+        runs = summarise(x, 3.0 * x + 2.0 + 0.8 * rng.standard_normal(len(x)), space="log")
+        line, richer = (fit_runs(law, runs, varying=True) for law in ("linear", "shifted_power"))
+        assert richer.rss < line.rss + 1e-6 or richer.ill_conditioned
+        now += line.bic - richer.bic >= 10
+        reported = [_scored_at(f, runs, f.params) + len(f.params) * math.log(10) for f in (line, richer)]
+        was += reported[0] - reported[1] >= 10
+    assert now <= 1 and was >= 5
+
+
+def test_a_law_that_owes_its_score_to_cancelling_terms_is_flagged():
+    """25 ln x + 20 against c + a x^b, which comes near it as b goes to 0, with c and a many times
+    the signal and opposite in sign. A score got that way does not make the law eligible, unless
+    its reported constants are sound and score as well to within a point."""
+    rng = np.random.default_rng(38)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
+    flagged = kept = 0
+    for _ in range(30):
+        runs = summarise(x, 25.0 * np.log(x) + 20.0 + 3.0 * rng.standard_normal(len(x)), space="log")
+        f = fit_runs("shifted_power", runs, varying=True)
+        size = lambda p: abs(p[0]) / np.sqrt(np.mean(runs.y ** 2))  # noqa: E731,B023
+        if size(f.dispersion_design["best"]) > 12:
+            near = size(f.params) < 9 and _scored_at(f, runs, f.params) < f.rss + 1
+            assert f.ill_conditioned != near
+            flagged, kept = flagged + (not near), kept + near
+    assert flagged >= 5
+
+
+def test_a_law_started_from_given_constants_is_not_refused_by_chance():
+    """A line over calendar years is 2 terms of 1987 that leave 10: refused when Kepler starts it,
+    accepted when the caller does, and never the one or the other by the luck of the draw."""
+    rng = np.random.default_rng(43)
+    x = np.repeat(np.arange(1990.0, 2021.0, 5.0), 5)
+    given = set()
+    for _ in range(12):
+        runs = summarise(x, 3.0 + (x - 1990.0) + 0.3 * rng.standard_normal(len(x)), space="log")
+        given.add(fit_runs("linear", runs, varying=True, p0=[1.0, -1987.0]).ill_conditioned)
+    assert given == {False}
+
+
+def test_the_score_s_constants_are_always_there():
+    rng = np.random.default_rng(44)
+    x = np.repeat([1.0, 2, 3, 4, 5], 4)
+    across = fit_runs("linear", summarise(x, (x - 3.0) + 0.3 * rng.standard_normal(20)), varying=True)
+    design = across.dispersion_design
+    assert design["b"] == 0.0 and design["best"] == list(across.params) and design["rss_reported"] == across.rss
+
+
+def test_the_score_needs_no_starting_guess_and_takes_equations():
+    rng = np.random.default_rng(39)
+    x = np.repeat([1.0, 2, 3, 5, 8, 12, 18, 25], 6)
+    y = 3.0 * x ** 0.8 + 2.0 + 0.2 * rng.standard_normal(len(x))
+    runs = summarise(x, y, space="log")
+    law = Law("mine", "a*x**b + c", ("a", "b", "c"), description="a law without a guess", guess=None)
+    given = fit_runs(law, runs, varying=True, p0=[3.0, 0.8, 2.0])
+    asked = fit_runs("3.0*x**0.8 + 2.0", runs, varying=True)
+    assert given.success and asked.success
+    assert given.rss == pytest.approx(asked.rss, rel=1e-6)
+    decay = 2.0 * np.exp(-0.2 * x) + 5.0 * np.exp(-1.5 * x) + 0.01 * rng.standard_normal(len(x))
+    f = fit_runs("5.0*exp(-1.5*x) + 2.0*exp(-0.2*x)", summarise(x, decay), varying=True)
+    assert f.success and len(f.dispersion_design["best"]) == len(f.params) == 4
+
+
+@pytest.mark.parametrize("law,space", [("power", "log"), ("power", "linear"), ("linear", "linear"),
+                                       ("shifted_power", "log")])
+def test_the_errors_are_the_same_in_every_unit_of_y(law, space):
+    """An amplitude of 1e-9 or 1e9 beside an exponent: the exponent's error used to come out as
+    1e-20 or a tenth of itself, and a true law was then rejected."""
+    rng = np.random.default_rng(40)
+    x = np.repeat([2.0, 3, 4, 6, 9, 13, 18, 26, 37, 50], 5)
+    y = 2.5 * x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(x))
+    new_x = np.repeat([80.0, 120], 5)
+    new_y = 2.5 * new_x ** 0.8 + 3.0 + 0.4 * rng.standard_normal(len(new_x))
+    one = fit_runs(law, summarise(x, y, space=space), varying=True)
+    p = heldout_test(one, summarise(new_x, new_y, space=space)).p
+    for unit in (1e-6, 1e6, 1e9):
+        other = fit_runs(law, summarise(x, y * unit, space=space), varying=True)
+        assert np.array(other.stderr) / np.abs(other.params) == pytest.approx(
+            np.array(one.stderr) / np.abs(one.params), rel=0.01)
+        assert other.rss == pytest.approx(one.rss, rel=1e-6)
+        assert heldout_test(other, summarise(new_x, new_y * unit, space=space)).p == pytest.approx(p, abs=0.02)
 
 
 def test_the_scatter_trend_sees_a_trend_more_often_than_bartlett():
