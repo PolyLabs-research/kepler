@@ -547,6 +547,18 @@ def test_a_differential_equation_is_refitted_in_every_unit():
         assert other["r2"] == pytest.approx(one["r2"], abs=1e-9)
 
 
+def test_an_exact_swing_is_not_refused_for_what_is_nothing():
+    """Undamped, or let go at rest: the solver brings the damping, or the first speed, down to 1e-17,
+    and a millionth of that is no step to take a slope with."""
+    t = np.linspace(0.0, 10.0, 100)
+    for c1, v0 in ((0.0, 0.0), (0.0, 1.3), (0.4, 0.0)):
+        y = simulate_linear_ode({"order": 2, "C1": c1, "C2": 4.0}, t, 1.0, v0)
+        for by_x, by_y in ((1.0, 1.0), (1e-9, 1e6), (3600.0, 1e-9)):
+            out = refine_ode({"order": 2, "C1": (c1 + 0.02) / by_x, "C2": 4.1 / by_x ** 2}, t * by_x, y * by_y)
+            assert not out["ill_conditioned"] and out["r2"] > 1 - 1e-12
+            assert (out["C1"] * by_x, out["C2"] * by_x ** 2) == pytest.approx((c1, 4.0), abs=1e-9)
+
+
 def test_a_series_that_never_varies():
     for u in (1.0, 1e-6, 0.3048, 1e9):
         out = refine_ar(np.full(50, 3.0) * u, [0.5])
@@ -589,11 +601,11 @@ def test_further_starts_go_with_the_unit(law):
     rng = np.random.default_rng(24)
     chance = law in ("logistic_p", "window")
     shapes = [value("window", [0.9, 8.0, 0.6, 30.0], SETTINGS), value("logistic_p", [-0.2, 15.0], SETTINGS)] if chance else [
-        value(law, TRUTHS[law], SETTINGS), 9.0 - 0.02 * SETTINGS ** 1.6, 5.0 + 0.3 * SETTINGS]
+        value(law, TRUTHS[law], SETTINGS), 7.0 - 0.02 * SETTINGS ** 1.6, 0.3 * SETTINGS - 5.0]
     for y in shapes:
         y = rng.binomial(200, y) / 200 if chance else y + 0.01 * rng.standard_normal(len(SETTINGS))
         base = np.array([value(law, p, SETTINGS) for p in LAWS[law].starts(SETTINGS, y)])
-        assert len(base) > 1 or np.any(y <= 0)
+        assert len(base) > 1 or (law == "shifted_power") == bool(np.any(y <= 0))
         for l, u in UNITS:
             u = 1.0 if chance else u
             there = np.array([value(law, p, SETTINGS * l) / u for p in LAWS[law].starts(SETTINGS * l, y * u)])

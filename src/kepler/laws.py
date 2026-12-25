@@ -292,6 +292,59 @@ def _level_and_term(terms: np.ndarray, y: np.ndarray) -> List[Tuple[float, float
     return out
 
 
+def _term_alone(terms: np.ndarray, y: np.ndarray) -> Optional[Tuple[float, int]]:
+    """(a, which) for the least squares of y by a*term that leave the least over the rows of `terms`."""
+    size = _scale(y)
+    along, own = terms @ (y / size), np.sum(terms ** 2, axis=1)
+    gained = along ** 2 / own
+    if not np.any(np.isfinite(gained)):
+        return None
+    i = int(np.argmax(np.where(np.isfinite(gained), gained, -1.0)))
+    return size * float(along[i] / own[i]), i
+
+
+def _power_starts(x, y):
+    """Where y is not above zero throughout its log says nothing: the best exponent of either sign."""
+    if np.all(y > 0):
+        return []
+    middle, out = float(np.exp(np.mean(np.log(x)))), []
+    for b in (_EXPONENTS[_EXPONENTS > 0], _EXPONENTS[_EXPONENTS < 0]):
+        found = _term_alone((x / middle) ** b[:, None], y)
+        out += [] if found is None else [[found[0] * middle ** -b[found[1]], b[found[1]]]]
+    return out
+
+
+def _exponential_starts(x, y, area: bool = False):
+    """The same for rates."""
+    if np.all(y > 0):
+        return []
+    u, out = x ** 2 if area else x, []
+    for sign, origin in ((1.0, float(np.max(u))), (-1.0, float(np.min(u)))):
+        rate = sign * _RATES[_RATES > 0] / float(np.ptp(u))
+        found = _term_alone(np.exp(rate[:, None] * (u - origin)), y)
+        out += [] if found is None else [[found[0] * math.exp(-rate[found[1]] * origin), rate[found[1]]]]
+    return out
+
+
+def _logistic_starts(x, y):
+    """The best of a grid of steps, rising and falling."""
+    first, span, out = float(np.min(x)), float(np.ptp(x)), []
+    x0, k = (g.ravel() for g in np.meshgrid(first + span * np.linspace(-0.2, 1.2, 15), np.array([3.0, 8.0, 25.0, 80.0]) / span))
+    for sign in (1.0, -1.0):
+        found = _term_alone(1.0 / (1.0 + np.exp(-sign * k[:, None] * (x - x0[:, None]))), y)
+        out += [] if found is None else [[found[0], sign * k[found[1]], x0[found[1]]]]
+    return out
+
+
+def _some(x, y: np.ndarray, most: int = 2000):
+    """At most so many of the points, spread evenly through them in the order of x: enough to choose
+    a start by."""
+    if isinstance(x, dict) or len(y) <= most:
+        return x, y
+    order = np.lexsort((y, x))[np.unique(np.linspace(0, len(y) - 1, most).round().astype(int))]
+    return x[order], y[order]
+
+
 def _times(x: np.ndarray, end: bool = False) -> np.ndarray:
     """Time constants to try: from a third of the first gap between settings (or of the last) to
     twenty times their range."""
@@ -311,7 +364,7 @@ def _relaxation_starts(x, y):
 
 
 def _stretched_starts(x, y):
-    tau, beta = (g.ravel() for g in np.meshgrid(_times(x), [0.35, 0.5, 0.7, 1.0, 1.5, 2.5]))
+    tau, beta = (g.ravel() for g in np.meshgrid(_times(x), [0.35, 0.5, 0.7, 1.0, 1.5, 2.5, 4.0, 7.0]))
     found = _level_and_term(np.exp(-(x / tau[:, None]) ** beta[:, None]), y)
     return [[c, a, tau[i], beta[i]] for c, a, i in found]
 
@@ -436,7 +489,7 @@ class Law:
         if self.others is not None:
             try:
                 with np.errstate(all="ignore"):
-                    more = [[float(v) for v in values] for values in self.others(*self._data(x, y))]
+                    more = [[float(v) for v in values] for values in self.others(*_some(*self._data(x, y)))]
             except (ValueError, IndexError, FloatingPointError, np.linalg.LinAlgError, ZeroDivisionError, OverflowError):
                 more = []  # one setting only, say
             out += [values for values in more if all(v != 0 and math.isfinite(v) for v in values)]
@@ -491,12 +544,12 @@ LAWS: Dict[str, Law] = {law.name: law for law in (
     Law("constant", "a", ("a",), "y does not depend on x", _guess_constant),
     Law("logarithmic", "a*log(x) + b", ("a", "b"), "grows like log x", _guess_logarithmic, positive_x=True),
     Law("linear", "a*x + b", ("a", "b"), "straight line", _guess_linear),
-    Law("power", "a*x**b", ("a", "b"), "power law", _guess_power, positive_x=True),
-    Law("exponential", "a*exp(b*x)", ("a", "b"), "exponential in x", _guess_exponential),
+    Law("power", "a*x**b", ("a", "b"), "power law", _guess_power, positive_x=True, others=_power_starts),
+    Law("exponential", "a*exp(b*x)", ("a", "b"), "exponential in x", _guess_exponential, others=_exponential_starts),
     Law("exponential_area", "a*exp(b*x**2)", ("a", "b"), "exponential in x^2 (the area of an x by x torus)",
-        lambda x, y: _guess_exponential(x, y, area=True)),
+        lambda x, y: _guess_exponential(x, y, area=True), others=lambda x, y: _exponential_starts(x, y, area=True)),
     Law("logistic", "c/(1 + exp(-k*(x - x0)))", ("c", "k", "x0"),
-        "logistic step of height c at x0 (a survival curve)", _guess_logistic),
+        "logistic step of height c at x0 (a survival curve)", _guess_logistic, others=_logistic_starts),
     Law("shifted_power", "c + a*x**b", ("c", "a", "b"),
         "power-law approach to a limit (finite-size scaling)", _guess_shifted_power, positive_x=True,
         others=lambda x, y: _shifted_power_starts(x, y)[1:]),

@@ -187,10 +187,14 @@ def _gcd_lcm(points) -> List[IntegerLaw]:
     if any(n <= 0 for n, _ in points):
         return out
     # A constant whose factors the data never reach (26 = 2 * 13 on n <= 12) cannot be told
-    # from a smaller one; propose only constants up to the largest n.
+    # from a smaller one; propose only constants up to the largest n. One that goes into every n
+    # that was measured does nothing there (lcm(n, 5) is n at 5, 10, 15 ...): such a law comes after
+    # the others.
+    common = math.gcd(*(n for n, _ in points))
     for c in range(2, min(60, points[-1][0]) + 1):
         for name, g in _ARITH.items():
-            law = _scaled(points, name.format(c=c), lambda n, g=g, c=c: g(n, c), math.log2(c))
+            idle = 10.0 * (common % c == 0)
+            law = _scaled(points, name.format(c=c), lambda n, g=g, c=c: g(n, c), math.log2(c) + idle)
             if law is not None:
                 law.form = "gcd/lcm"
                 out.append(law)
@@ -413,9 +417,10 @@ def _number_theory(points) -> List[IntegerLaw]:
 
 def _exact(value) -> Fraction:
     """A number as it is written: 0.041 is 41/1000, and not the binary fraction nearest to it."""
-    if isinstance(value, float):
-        return Fraction(repr(float(value)))
-    return Fraction(int(value)) if isinstance(value, numbers.Integral) else Fraction(value)
+    if isinstance(value, numbers.Integral):
+        return Fraction(int(value))
+    whole = isinstance(value, numbers.Real) and not isinstance(value, numbers.Rational)
+    return Fraction(repr(float(value))) if whole else Fraction(value)
 
 
 def find_integer_laws(n: Sequence[int], y: Sequence[int], min_confirmations: int = 1,

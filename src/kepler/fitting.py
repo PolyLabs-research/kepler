@@ -388,14 +388,6 @@ def _template(skeleton: Skeleton, law: Optional[Law], variables: Tuple[str, ...]
     return name, formula, param_expr, list(symbols), starts, problem
 
 
-def _in_order(starts: Sequence[Sequence[float]], amiss: Callable[[Sequence[float]], float]) -> List[List[float]]:
-    """The starts with the least `amiss`, by the measure the fit goes by, first."""
-    if len(starts) < 2:
-        return [list(p) for p in starts]
-    found = [float(amiss(p)) for p in starts]
-    return [list(starts[i]) for i in np.argsort([v if math.isfinite(v) else math.inf for v in found], kind="stable")]
-
-
 def _with_values(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float]) -> sympy.Expr:
     return param_expr.xreplace({s: sympy.Float(v) for s, v in zip(symbols, params)})
 
@@ -602,12 +594,13 @@ _FACTORS = (1.0, 0.1, 10.0, 0.01, 100.0, 0.3, 3.0, 0.03, 30.0)
 
 
 def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev, literal=False):
-    """Weighted least squares for any number of variables, from the best of `starts`: (constants, not
-    converged, message). A fit that would be refused is tried again, for a while: from the other
-    starts, and with the law written about the plain middle of the data, or as the caller wrote it;
-    and where the start was an equation's own numbers (`literal`), from others beside them. Two
-    decays that end with one rate, and a relaxation that ran off to a straight line, are mostly found
-    so."""
+    """Weighted least squares for any number of variables: (constants, not converged, message). Every
+    one of `starts` is followed for a while (SECOND_TRY evaluations; most fits are done long before)
+    and the best taken to its end: how near a start lies does not say what it leads to. Where that
+    would be refused, the law is also tried written about the plain middle of the data, and as the
+    caller wrote it; and where the start was an equation's own numbers (`literal`), from others
+    beside them. Two decays that end with one rate, and a relaxation that ran off to a straight
+    line, are mostly found so."""
     plain = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     target = np.log(y) if space == "log" else y
     size = data_size(target, weights)
@@ -618,43 +611,38 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
     def amiss(p):
         return np.sum((scaled(plain)[0](plain.inner(p)) / size) ** 2)
 
-    def seen(start):
-        return plain.where_seen(start, lambda law: scaled(law)[1])
-
     def attempt(law, start, most):
-        """(what is left, whether it settled and its constants are told apart, constants, Solution)"""
+        """(what is left, whether it settled and its constants are told apart, constants, Solution, law)"""
         residuals, slopes = scaled(law)
         sol = minimise(residuals, law.inner(start), slopes, size=size, max_nfev=most)
         total = float(np.sum((residuals(sol.params) / size) ** 2))
         fine = sol.converged and condition_number(sol.slopes) <= TOLD_APART
-        return total if math.isfinite(total) else math.inf, fine, law.outer(sol.params), sol
+        return total if math.isfinite(total) else math.inf, fine, law.outer(sol.params), sol, law
 
-    starts = _in_order(starts, amiss)
-    try:
-        best = attempt(seen(starts[0]), starts[0], max_nfev)
-    except Exception as exc:  # scipy raises on a start that is not finite
-        return [float(v) for v in starts[0]], True, f"optimiser failed: {exc}"
-
-    def again(best, others):
-        for law, start in others:
+    def follow(ways, best=None):
+        for law, start in ways:
+            law = law or plain.where_seen(start, lambda law: scaled(law)[1])
             try:
                 one = attempt(law, start, min(max_nfev, SECOND_TRY))
-                if one[0] < best[0] * (1.0 - 1e-6) and not one[1]:
-                    one = attempt(law, one[2], max_nfev)
-            except Exception:
+            except Exception:  # scipy raises on a start that is not finite
                 continue
-            if one[0] < best[0] * (1.0 - 1e-6) or (one[1] and not best[1] and one[0] <= best[0] * (1.0 + 1e-6)):
+            if best is None or one[0] < best[0] * (1.0 - 1e-6) or (
+                    one[1] and not best[1] and one[0] <= best[0] * (1.0 + 1e-6)):
                 best = one
         return best
 
-    if not best[1]:
-        best = again(best, [(seen(p), p) for p in starts[1:]] + (
-            [(plain, starts[0]), (plain.as_it_stands(), starts[0])] if plain.shifts else []))
+    best = follow((None, p) for p in starts)
+    if best is None:
+        return [float(v) for v in starts[0]], True, "the law is not finite at its starting constants"
+    if not best[1] and plain.shifts:
+        best = follow([(way, p) for p in starts for way in (plain, plain.as_it_stands())], best)
     if not best[1] and literal:
-        best = again(best, [(seen(p), p) for p in _other_literals(param_expr, symbols, variables, cols, y, weights,
-                                                                  space, starts[0], amiss)])
-    _, _, params, sol = best
-    return [float(v) for v in params], not sol.converged, sol.message
+        best = follow([(None, p) for p in _other_literals(param_expr, symbols, variables, cols, y, weights, space,
+                                                          starts[0], amiss)], best)
+    if not best[3].converged and best[3].evaluations >= SECOND_TRY and max_nfev > SECOND_TRY:
+        one = attempt(best[4], best[2], max_nfev - SECOND_TRY)
+        best = one if one[0] <= best[0] else best
+    return [float(v) for v in best[2]], not best[3].converged, best[3].message
 
 
 OPEN = "constants not identifiable from these data"
@@ -828,26 +816,27 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
     def weighed(law):
         return lambda p: np.sqrt(lik.weight(law.value(p), lik.extra_initial()))[:, None] * law.slopes(p)
 
-    def seen(start):
-        return plain.where_seen(start, weighed)
+    def attempt(law, start, most, again=False):
+        return maximise(Model(law.value, law.slopes), lik, law.inner(start), max_iter=most, again=again)
 
-    def attempt(law, start, most, again=True):
-        return law, maximise(Model(law.value, law.slopes), lik, law.inner(start), max_iter=most, again=again)
+    def follow(ways, best=None):
+        nearer = 1e-6 * max(lik.n_obs, 1)
+        for law, start in ways:
+            law = law or plain.where_seen(start, weighed)
+            sol = attempt(law, start, min(max_nfev, SECOND_TRY))
+            fine = sol.converged and not sol.singular
+            if best is None or sol.nll < best[1].nll - nearer or (fine and not best[2] and sol.nll < best[1].nll + nearer):
+                best = law, sol, fine
+        return best
 
-    # As in _least_squares: a fit that would be refused is tried again from elsewhere.
-    with np.errstate(all="ignore"):
-        starts = _in_order(starts, lambda p: lik.nll(plain.value(plain.inner(p)), lik.extra_initial()))
-    law_inside, sol = attempt(seen(starts[0]), starts[0], max_nfev)
-    if not sol.converged or sol.singular:
-        others = [(seen(p), p) for p in starts[1:]]
-        if plain.shifts:
-            others += [(plain, starts[0]), (plain.as_it_stands(), starts[0])]
-        for law, start in others:
-            _, one = attempt(law, start, SECOND_TRY, again=False)
-            nearer = 1e-6 * max(lik.n_obs, 1)
-            if one.nll < sol.nll - nearer or (one.converged and not one.singular and one.nll < sol.nll + nearer
-                                              and (sol.singular or not sol.converged)):
-                law_inside, sol = law, one
+    # (as in _least_squares)
+    best = follow((None, p) for p in starts)
+    if not best[2] and plain.shifts:
+        best = follow([(way, p) for p in starts for way in (plain, plain.as_it_stands())], best)
+    law_inside, sol, _ = best
+    if not sol.converged:
+        one = attempt(law_inside, law_inside.outer(sol.params) if math.isfinite(sol.nll) else starts[0], max_nfev, True)
+        sol = one if one.nll <= sol.nll else sol
     if not math.isfinite(sol.nll):
         return _failed(name, formula, n, "linear", True, True, sol.message, param_expr, symbols, starts[0],
                        likelihood=lik.name, variables=variables, link=lik.link)

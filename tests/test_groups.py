@@ -12,6 +12,7 @@ from kepler import (
     anchored_law,
     compare_sharing,
     compare_sharing_runs,
+    fit,
     fit_group_runs,
     fit_groups,
     fit_runs,
@@ -25,6 +26,7 @@ from kepler import (
     summarise,
 )
 from kepler.joint import Sharing, SharingEntry
+from kepler.laws import Law
 
 FIT_AT = np.array([8.0, 10, 12, 16, 20, 24, 32])
 NEW_AT = np.array([40.0, 64, 128])
@@ -336,3 +338,90 @@ def test_anchored_the_verdict_can_say_which_constant_differs():
     assert at_middle.entry(("b",)).lr_stat == pytest.approx(at_one.entry(("b",)).lr_stat, rel=1e-4)
     assert at_middle.entry(("a",)).p_value < 0.001 < at_one.entry(("a",)).p_value
 
+
+
+def _two(curve, x, runs, noise, key, space="log"):
+    rng, xs = np.random.default_rng(key), np.repeat(np.asarray(x, dtype=float), runs)
+    return {g: summarise(xs, curve(g, xs) * np.exp(noise * rng.standard_normal(len(xs))) if space == "log" else
+                         curve(g, xs) + noise * rng.standard_normal(len(xs)), space) for g in ("A", "B")}
+
+
+def test_anchoring_a_law_that_is_anchored_changes_nothing():
+    """research-loop writes the law about the middle and then compares: a logarithm was counted from
+    there a second time, and two groups level at 32 were said to differ at 32."""
+    for name in LAWS:
+        about, how = anchored_law(name, 16.0)
+        if how is None or how["kind"] == "unit":
+            continue
+        again, _ = anchored_law(about, 16.0, level=False)
+        x, symbols = np.array([8.0, 16.0, 64.0]), about.parametrized()[1]
+        values = [0.3 + 0.17 * i for i in range(len(symbols))]
+        one, two = (law.initial(x, 3.0 + 0.1 * x) for law in (about, again))
+        assert two == pytest.approx(one, rel=1e-9), name
+        f, g = (fit(law, x, 3.0 + 0.1 * x, p0=values).formula for law in (about, again))
+        assert f == g, name
+    level = 0
+    for key in range(12):
+        runs = _two(lambda g, x: 20 + (3 if g == "A" else 4) * np.log(x / 32), 2.0 ** np.arange(3, 8), 4, 0.3,
+                    [21, key], "linear")
+        about, _ = anchored_law("logarithmic", 32.0)
+        level += sharing_verdict(compare_sharing_runs(about, runs), ("a", "b")).shared == ("b",)
+    assert level >= 10
+
+
+@pytest.mark.parametrize("rate", [0.05, 0.3, -0.4])
+def test_exponentials_over_calendar_years_are_compared(rate):
+    """a*exp(b*x)*exp(-2005*b) leaves the range of a double from |b| of about 0.18."""
+    runs = _two(lambda g, x: (50 if g == "A" else 80) * np.exp(rate * (x - 2005)), np.arange(1990, 2021, 5), 4, 0.03, 22)
+    about, how = anchored_law("exponential", 2005.0)
+    assert how["x"] == 2005.0
+    verdict = sharing_verdict(compare_sharing_runs(about, runs), ("a", "b"))
+    assert verdict.differ == ("a",) and verdict.shared == ("b",)
+    one = fit(about, runs["A"].x, runs["A"].y, space="log")
+    assert one.value("a") == pytest.approx(50, abs=5 * one.error("a")) and one.error("a") < 5
+
+
+def test_one_run_a_setting_is_asked_what_was_asked():
+    x = np.geomspace(8.0, 135.0, 8)
+    rng = np.random.default_rng(23)
+    runs = {g: summarise(x, 2.0 * x ** b * np.exp(0.02 * rng.standard_normal(8)), "log") for g, b in (("A", 0.5), ("B", 0.8))}
+    at_one = compare_sharing_runs("power", runs, anchor=None)
+    assert at_one.anchor is None and at_one.entry(("a",)).p_value > 0.01  # both are 2 where x is 1
+    inside = compare_sharing_runs("power", runs)
+    assert inside.entry(("a",)).p_value < 1e-6 and inside.anchor["constant"] == "a"
+    assert inside.to_dict()["anchor"] == inside.anchor and "x/(" in inside.best.fit.to_dict()["formula"]
+
+
+def test_a_law_of_ones_own_is_written_about_the_middle_and_not_changed():
+    own = Law("own", "x**b*(a + x)", ("a", "b"), "", lambda x, y: [5.0, 0.4])
+    runs = _two(lambda g, x: x ** 0.5 * ((3 if g == "A" else 9) + x), [1, 2, 4, 8, 16, 32], 4, 0.01, 24)
+    best = compare_sharing_runs(own, runs).best
+    assert best.shared == ("b",) and best.fit.value("b") == pytest.approx(0.5, abs=0.01)
+
+
+def test_an_anchored_law_has_all_the_starts_turned():
+    """A curve that leaves its level, compared at the middle of the data."""
+    sound = 0
+    for key in range(6):
+        runs = _two(lambda g, x: 10 + (20 if g == "A" else 30) * np.exp((x - 100) / 30), np.linspace(0, 100, 12), 3,
+                    0.02, [25, key])
+        sound += not compare_sharing_runs("relaxation", runs, anchor="centre").entry(()).fit.ill_conditioned
+    assert sound == 6
+
+
+def test_an_amplitude_too_small_to_be_held_is_not_known_exactly():
+    runs = _two(lambda g, x: 50 * np.exp(0.3 * (x - 2005)), np.arange(1990, 2021, 5), 4, 0.03, 26)
+    f = fit_group_runs("exponential", runs, shared=("b",))
+    assert f.ill_conditioned and f.error("a", "A") == math.inf
+
+
+def test_a_group_s_amplitude_is_known_as_well_in_every_unit():
+    held = {1.0: 0, 1e9: 0}
+    for key in range(120):
+        rng, x = np.random.default_rng([27, key]), np.repeat([8.0, 12, 18, 27, 40], 4)
+        y = {g: 3.0 * x ** 0.6 + 1.6 * rng.standard_normal(20) for g in "AB"}
+        for unit in held:
+            f = fit_group_runs("power", {g: summarise(x * unit, v) for g, v in y.items()}, shared=("b",))
+            low, high = intervals(f.fit_for("A"))["a"]
+            held[unit] += low <= 3.0 * unit ** -0.6 <= high
+    assert min(held.values()) >= 108

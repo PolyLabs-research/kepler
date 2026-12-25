@@ -15,8 +15,8 @@ Three questions, each on data drawn from a known law (kepler.solve says why ther
 3. **Nonsense refused.** Fits with a constant that the data do not reach, or that imitate another law:
    how often one is accepted, in any unit.
 
-NIST's certified problems in other units of y are in realdata.py. The same script runs on an earlier
-version of Kepler (PYTHONPATH), for what this was like before.
+The same script runs on an earlier version of Kepler (PYTHONPATH), for what this was like before; the
+report names the version that ran.
 
 Draws are seeded by (salt, part, cell, replicate).
 """
@@ -26,6 +26,7 @@ import argparse
 import json
 import math
 import platform
+import subprocess
 import sys
 import time
 import tomllib
@@ -33,11 +34,10 @@ from pathlib import Path
 
 import numpy as np
 
+import kepler
 from kepler import LAWS, fit, fit_runs, heldout_test, lack_of_fit, predict, rank, summarise
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-from calibration import _commit  # noqa: E402
 
 # x and y times these: the first is the data as drawn
 UNITS = ((1.0, 1.0), (1.0, 1e-19), (1.0, 1e-9), (1.0, 1e6), (1.0, 1e19), (1e-15, 1.0), (1e-3, 1.0), (1e9, 1.0),
@@ -177,8 +177,8 @@ OF_X = {"relaxation": (2,)}
 
 
 def nonsense(salt: int, replicates: int) -> list[dict]:
-    """Accepted: called sound with a constant whose error is a million times its own size, or, for a
-    law that imitates another, with one more than a hundred times its own size."""
+    """Accepted: called sound at all of data that never vary, and of the others with a constant whose
+    error is more than a hundred times its own size."""
     cells = []
     for i, name in enumerate(NONSENSE):
         told = {"what": name, "fits": 0, "accepted": 0, "otherwise": 0}
@@ -193,7 +193,7 @@ def nonsense(salt: int, replicates: int) -> list[dict]:
                 sound = f.success and not f.ill_conditioned
                 wild = any(not math.isfinite(e) or e > 100 * abs(v) for v, e in zip(f.params, f.stderr))
                 told["fits"] += 1
-                told["accepted"] += bool(sound and wild)
+                told["accepted"] += bool(sound and (wild or np.ptp(y) == 0))
                 first = sound if first is None else first
                 told["otherwise"] += sound != first
         cells.append(told)
@@ -220,6 +220,14 @@ def judge(result: dict, marks: dict) -> dict:
     s = result["summary"]
     checks = {k: {"value": s[k], "mark": marks[f"{k}_max"], "passed": bool(s[k] <= marks[f"{k}_max"])} for k in s}
     return {"passed": all(c["passed"] for c in checks.values()), "checks": checks}
+
+
+def _version() -> str:
+    """The commit of the Kepler that runs, which need not be this script's."""
+    tree = Path(kepler.__file__).resolve().parents[2]
+    git = lambda *args: subprocess.run(["git", "-C", str(tree), *args], capture_output=True, text=True)  # noqa: E731
+    changed = git("status", "--porcelain", "--untracked-files=no", "--", "src").stdout.strip()
+    return (git("rev-parse", "HEAD").stdout.strip() or "unknown") + (" with changes" if changed else "")
 
 
 def render(result: dict) -> str:
@@ -269,14 +277,15 @@ def main(argv=None) -> int:
     unknown = [law for law in LISTED if law not in LAWS]
     if unknown:
         parser.error(f"no such law: {unknown}")
+    marks = tomllib.loads((HERE / "marks.toml").read_text())["units"] if args.judge else None
     began = time.time()
-    result = {"commit": _commit(), "python": platform.python_version(), "salt": args.salt,
+    result = {"commit": _version(), "python": platform.python_version(), "salt": args.salt,
               "replicates": args.replicates, "units": UNITS,
               "same": same_answer(args.salt, args.replicates), "nonsense": nonsense(args.salt, args.replicates)}
     result["summary"] = summary(result)
     result["seconds"] = time.time() - began
     if args.judge:
-        result["judged"] = judge(result, tomllib.loads((HERE / "marks.toml").read_text())["units"])
+        result["judged"] = judge(result, marks)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     finite = json.loads(json.dumps(result, default=float), parse_constant=lambda _: None)
     args.out.with_suffix(".json").write_text(json.dumps(finite, indent=1) + "\n")
