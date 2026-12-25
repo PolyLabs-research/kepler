@@ -228,7 +228,7 @@ def _as_matrix(series, names: Optional[Sequence[str]]):
         raise ValueError("an invariant needs at least two times")
     if not np.all(np.equal(np.mod(C, 1), 0)):
         raise ValueError("counts must be integers")
-    return C.astype(np.int64).astype(object), names
+    return np.array([[int(v) for v in row] for row in C.tolist()], dtype=object), names  # exact at any size
 
 
 def find_invariants(series, names: Optional[Sequence[str]] = None, modulus: Optional[int] = None) -> Invariants:

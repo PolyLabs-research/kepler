@@ -44,7 +44,7 @@ from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
 from kepler.refine import _check_space, _point_weights
-from kepler.solve import covariance, data_size, minimise, on_scale, out_of_reach
+from kepler.solve import covariance, data_size, least_sum, minimise, on_scale, out_of_reach
 
 
 @dataclass(eq=False)
@@ -325,7 +325,7 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
     cov, singular = covariance(slopes(theta), s2)
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
     singular = singular or out_of_reach(slopes, theta, stderr)
-    neg2 = rss if known else float(n * math.log(max(rss, 1e-300) / n))
+    neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
     bic, aicc = information(neg2, n, k)
     return GroupFit(**common, params=tuple(float(v) for v in theta), stderr=stderr,
                     covariance=cov, n_obs=n, rss=rss, neg2loglik=neg2, bic=bic, aicc=aicc, likelihood="gaussian",

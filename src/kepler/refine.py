@@ -211,8 +211,35 @@ def r_squared(pred: np.ndarray, y: np.ndarray) -> float:
 
 
 def count_constants(expr: sympy.Expr) -> int:
-    """Number of distinct Float literals in an expression (its fitted constants)."""
-    return len(expr.atoms(sympy.Float))
+    """Number of Float literals in an expression (its fitted constants), each place counted: two
+    that happen to be equal in one unit are two."""
+    return len(parametrize(expr)[1])
+
+
+def _terms(expr: sympy.Expr, x: np.ndarray, x_symbol: sympy.Symbol) -> List[Tuple[sympy.Expr, np.ndarray]]:
+    """The law's top-level terms, each with the column to work it out at. Where x's zero and unit were
+    put is no matter of the law's, and it must not decide whether terms cancel: a + b x over calendar
+    years, or a log x + b with x in nanometres, is two large terms that leave a small one only
+    because of how it is written. So a polynomial part is written about the middle of the data, and
+    logarithms with x in units of its geometric mean."""
+    if x_symbol not in expr.free_symbols:
+        return [(expr, x)]
+    if expr.has(sympy.log) and np.all(x > 0):
+        middle = float(np.exp(np.mean(np.log(x))))
+        inside = sympy.Dummy("u", positive=True)
+        expr = sympy.expand_log(expr.xreplace({x_symbol: sympy.Float(middle) * inside}), force=True)
+        expr, x, x_symbol = sympy.expand_mul(expr), x / middle, inside
+    out, polynomial = [], sympy.Integer(0)
+    for term in sympy.Add.make_args(expr):
+        if term.is_polynomial(x_symbol):
+            polynomial = polynomial + term
+        else:
+            out.append((term.xreplace({x_symbol: X}), x))
+    if polynomial != 0:
+        middle = float(np.mean(x))
+        about = sympy.expand(polynomial.xreplace({x_symbol: X + sympy.Float(middle)}))
+        out.extend((term, x - middle) for term in sympy.Add.make_args(about))
+    return out
 
 
 def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol = X) -> float:
@@ -220,7 +247,9 @@ def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol:
     Largest top-level term magnitude relative to the signal magnitude.
 
     Well-conditioned sums have terms comparable to the signal (ratio ~ 1).
-    A ratio far above one means large terms cancel to produce the fit.
+    A ratio far above one means large terms cancel to produce the fit. The terms are taken as they
+    are about the data (_terms), so the ratio is the same in every unit and from every zero of x that
+    the law can be written with.
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -228,10 +257,14 @@ def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol:
     if not np.isfinite(signal) or signal == 0:
         return float("nan")
     worst = 0.0
-    for term in sympy.Add.make_args(expr):
+    try:
+        terms = _terms(expr, x, x_symbol)
+    except Exception:
+        terms = [(term.xreplace({x_symbol: X}), x) for term in sympy.Add.make_args(expr)]
+    for term, column in terms:
         try:
             with np.errstate(all="ignore"):
-                vals = _real(compile_numpy((x_symbol,), term)(x), len(y))
+                vals = _real(compile_numpy((X,), term)(column), len(y))
         except Exception:
             return float("nan")
         if not np.all(np.isfinite(vals)):
@@ -596,6 +629,9 @@ def refine_ar(y: np.ndarray, phi_initial: Sequence[float]) -> Dict[str, object]:
     target = yc[p:]
     pred0 = ar_predict(yc, phi_initial)
     rmse0 = rmse(pred0, target)
+    if np.max(np.abs(yc)) <= 64 * np.finfo(float).eps * np.max(np.abs(y)):
+        out.update(rmse_initial=_as_float(rmse0), rmse=_as_float(rmse0), message="the series does not vary")
+        return out
 
     lags = np.column_stack([yc[p - lag:n - lag] for lag in range(1, p + 1)])
     phi, *_ = np.linalg.lstsq(lags, target, rcond=None)

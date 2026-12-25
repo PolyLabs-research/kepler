@@ -3,16 +3,21 @@ mle.py - Maximum likelihood for a law: its constants, their covariance, and -ln 
 
 A `Model` is a law evaluated over bound data: mu(params) at every row and the Jacobian
 d mu / d params. `maximise` minimises a likelihood's -ln L (kepler.likelihoods) over the law's
-constants and the likelihood's nuisance constants (a log-normal's spread):
+constants and the likelihood's nuisance constants (a log-normal's spread). Every constant is
+worked with in its natural unit, the change in it that the data would just notice (one over the
+root of its information), so that a slope of 30 and a threshold of 0.3 move alike and nothing
+depends on the unit of x, of a time or of an exposure:
 
-1. BFGS (scipy) from the starting constants, each scaled by its starting value so that a slope
-   of 30 and a threshold of 0.3 move alike, with the analytic gradient J^T (d nll / d mu);
+1. BFGS (scipy) from the starting constants, with the analytic gradient J^T (d nll / d mu);
 2. damped Newton steps (Levenberg-Marquardt) on the information matrix to finish: Fisher's
    expected information J^T W J where the likelihood has one, otherwise the derivative of the
    analytic gradient by central differences;
-3. the covariance is the inverse information at the solution. If the information is singular
-   (its smallest eigenvalue, after scaling to unit diagonal, below 1e-12 of its largest), some
-   constant is not identifiable from these data, and the covariance is infinite.
+3. the covariance is the inverse information at the solution. What the data say of the constants is
+   judged as kepler.solve judges a least-squares fit: where the information is singular (its
+   smallest eigenvalue, after scaling to unit diagonal, below 1e-12 of its largest, the square of
+   solve.TOLD_APART), or a constant's error says nothing (solve.out_of_reach), some constant is not
+   identifiable from these data, and `singular` says so; the covariance is infinite in the first
+   case.
 """
 from __future__ import annotations
 
@@ -24,8 +29,10 @@ import numpy as np
 from scipy.optimize import minimize
 
 from kepler.likelihoods import Likelihood
+from kepler.solve import TOLD_APART, lengths, out_of_reach
 
-SINGULAR = 1e-12
+SINGULAR = 1.0 / TOLD_APART ** 2
+_STEP = 1e-4  # of a constant's natural unit, for the information by differences
 
 
 @dataclass
@@ -47,17 +54,32 @@ class Solution:
     message: str
 
 
-def _scales(values: np.ndarray) -> np.ndarray:
-    return np.maximum(np.abs(values), 1e-3)
-
-
 class _Objective:
-    """-ln L and its gradient over (law constants, nuisance constants)."""
+    """-ln L and its gradient over (law constants, nuisance constants), each in its natural unit
+    `sizes`: u = theta / sizes."""
 
     def __init__(self, model: Model, lik: Likelihood, k: int):
         self.model, self.lik, self.k = model, lik, k
+        self.rows = max(float(lik.n_obs), 1.0)
+        self.sizes = np.ones(k + len(lik.extra_names))
 
-    def __call__(self, theta: np.ndarray) -> Tuple[float, Optional[np.ndarray]]:
+    def rescale(self, theta: np.ndarray) -> np.ndarray:
+        """Take the natural units at `theta`; returns it in them."""
+        params, extra = theta[: self.k], theta[self.k:]
+        with np.errstate(all="ignore"):
+            weight = np.sqrt(self.lik.weight(self.model.value(params), extra))
+            size = 1.0 / lengths(weight[:, None] * self.model.jacobian(params))
+        own = np.where(params != 0, np.abs(params), 1.0)
+        self.sizes = np.concatenate([np.where(np.isfinite(size) & (size > 0), size, own), self.lik.extra_sizes()])
+        return theta / self.sizes
+
+    def slopes(self, params: np.ndarray, at: np.ndarray, extra: np.ndarray) -> np.ndarray:
+        """The law's slopes at `params`, each row weighed by its information at the constants `at`."""
+        with np.errstate(all="ignore"):
+            return np.sqrt(self.lik.weight(self.model.value(at), extra))[:, None] * self.model.jacobian(params)
+
+    def __call__(self, u: np.ndarray) -> Tuple[float, Optional[np.ndarray]]:
+        theta = u * self.sizes
         params, extra = theta[: self.k], theta[self.k:]
         with np.errstate(all="ignore"):
             mu = self.model.value(params)
@@ -68,88 +90,81 @@ class _Objective:
                 return math.inf, None
             d_mu, d_extra = self.lik.gradient(mu, extra)
             jac = self.model.jacobian(params)
-            grad = np.concatenate([jac.T @ d_mu, np.asarray(d_extra, dtype=np.float64)])
+            grad = np.concatenate([jac.T @ d_mu, np.asarray(d_extra, dtype=np.float64)]) * self.sizes
         if not np.all(np.isfinite(grad)):
             return math.inf, None
         return float(value), grad
 
-    def information(self, theta: np.ndarray) -> Optional[np.ndarray]:
-        params, extra = theta[: self.k], theta[self.k:]
+    def information(self, u: np.ndarray) -> Optional[np.ndarray]:
+        theta = u * self.sizes
         with np.errstate(all="ignore"):
-            if len(extra) == 0:
-                mu = self.model.value(params)
-                w = self.lik.fisher(mu)
+            if len(theta) == self.k:
+                w = self.lik.fisher(self.model.value(theta))
                 if w is not None:
-                    jac = self.model.jacobian(params)
+                    jac = self.model.jacobian(theta) * self.sizes
                     info = jac.T @ (w[:, None] * jac)
                     return info if np.all(np.isfinite(info)) else None
-            m = len(theta)
+            m = len(u)
             info = np.zeros((m, m))
             for j in range(m):
-                h = 1e-6 * max(abs(theta[j]), 1e-2)
-                up, down = theta.copy(), theta.copy()
+                h = max(_STEP, 1e-12 * abs(u[j]))
+                up, down = u.copy(), u.copy()
                 up[j] += h
                 down[j] -= h
                 _, g_up = self(up)
                 _, g_down = self(down)
                 if g_up is None or g_down is None:
                     return None
-                info[:, j] = (g_up - g_down) / (2.0 * h)
+                info[:, j] = (g_up - g_down) / (up[j] - down[j])
             info = 0.5 * (info + info.T)
         return info if np.all(np.isfinite(info)) else None
 
 
-def _bfgs(obj: _Objective, theta0: np.ndarray, max_iter: int) -> np.ndarray:
-    scale = _scales(theta0)
-
-    def scaled(u):
-        value, grad = obj(u * scale)
-        if grad is None:
-            return 1e300, np.zeros_like(u)
-        return value, grad * scale
+def _bfgs(obj: _Objective, u0: np.ndarray, max_iter: int) -> np.ndarray:
+    def finite(u):
+        value, grad = obj(u)
+        return (1e300, np.zeros_like(u)) if grad is None else (value, grad)
 
     with np.errstate(all="ignore"):
-        res = minimize(scaled, theta0 / scale, jac=True, method="BFGS",
-                       options={"maxiter": max_iter, "gtol": 1e-9})
-    theta = res.x * scale
-    value, _ = obj(theta)
-    start, _ = obj(theta0)
-    return theta if value <= start else theta0
+        res = minimize(finite, u0, jac=True, method="BFGS", options={"maxiter": max_iter, "gtol": 1e-9})
+    value, _ = obj(res.x)
+    start, _ = obj(u0)
+    return res.x if value <= start else u0
 
 
-def _newton(obj: _Objective, theta: np.ndarray, iterations: int = 200) -> Tuple[np.ndarray, bool]:
-    value, grad = obj(theta)
+def _newton(obj: _Objective, u: np.ndarray, iterations: int = 200) -> Tuple[np.ndarray, bool]:
+    value, grad = obj(u)
     if grad is None:
-        return theta, False
+        return u, False
     damping = 1e-6
     for _ in range(iterations):
-        info = obj.information(theta)
+        info = obj.information(u)
         if info is None:
-            return theta, False
+            return u, False
         diag = np.maximum(np.abs(np.diag(info)), 1e-300)
         try:
             step = np.linalg.solve(info + damping * np.diag(diag), -grad)
         except np.linalg.LinAlgError:
             damping *= 10.0
             if damping > 1e12:
-                return theta, False
+                return u, False
             continue
         decrement = float(-grad @ step)
-        if 0 <= decrement < 1e-14 * max(1.0, abs(value)):
-            return theta, True
-        new = theta + step
+        if 0 <= decrement < 1e-14 * obj.rows:
+            return u, True
+        new = u + step
         new_value, new_grad = obj(new)
         if new_grad is not None and new_value <= value:
-            done = value - new_value <= 1e-13 * max(1.0, abs(value))
-            theta, value, grad = new, new_value, new_grad
+            done = value - new_value <= 1e-13 * obj.rows
+            u, value, grad = new, new_value, new_grad
             damping = max(damping / 10.0, 1e-12)
-            if done and np.all(np.abs(step) <= 1e-9 * _scales(theta)):
-                return theta, True
+            if done and np.all(np.abs(step) <= 1e-6):
+                return u, True
         else:
             damping *= 10.0
             if damping > 1e12:
-                return theta, bool(np.max(np.abs(grad) * _scales(theta)) < 1e-6 * max(1.0, abs(value)))
-    return theta, False
+                return u, bool(np.max(np.abs(grad)) < 1e-6 * obj.rows)
+    return u, False
 
 
 def _invert(info: Optional[np.ndarray], m: int) -> Tuple[np.ndarray, bool]:
@@ -177,20 +192,37 @@ def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
     if not math.isfinite(start):
         return Solution(theta0[:k], theta0[k:], math.inf, np.full((len(theta0),) * 2, np.inf), False, False,
                         "the law is not finite at the starting constants")
-    theta = _bfgs(obj, theta0, max_iter)
-    theta, converged = _newton(obj, theta)
+
+    def finish(theta):
+        """BFGS from here, then Newton's steps, each in the natural units of where it starts."""
+        theta = _bfgs(obj, obj.rescale(theta), max_iter) * obj.sizes
+        u, converged = _newton(obj, obj.rescale(theta))
+        return u * obj.sizes, converged
+
+    theta, converged = finish(theta0)
     if not converged:
         # A second start: Nelder-Mead is slow but ignores a misleading gradient.
-        scale = _scales(theta0)
+        u0 = obj.rescale(theta0)
+        simplex = np.vstack([u0, u0 + np.diag(np.maximum(0.05 * np.abs(u0), 1.0))])
         with np.errstate(all="ignore"):
-            res = minimize(lambda u: obj(u * scale)[0], theta0 / scale, method="Nelder-Mead",
-                           options={"maxiter": 200 * len(theta0), "xatol": 1e-10, "fatol": 1e-12})
-        other, other_ok = _newton(obj, _bfgs(obj, res.x * scale, max_iter))
+            res = minimize(lambda u: obj(u)[0], u0, method="Nelder-Mead",
+                           options={"maxiter": 200 * len(theta0), "xatol": 1e-10, "fatol": 1e-12,
+                                    "initial_simplex": simplex})
+        other, other_ok = finish(res.x * obj.sizes)
+        obj.sizes = np.ones(len(theta0))
         here, there = obj(theta)[0], obj(other)[0]
-        tol = 1e-9 * max(1.0, abs(here))
+        tol = 1e-9 * obj.rows
         if there < here - tol or (other_ok and there <= here + tol):
             theta, converged = other, other_ok
-    value, _ = obj(theta)
-    cov, singular = _invert(obj.information(theta), len(theta))
+    u = obj.rescale(theta)
+    value, _ = obj(u)
+    cov, singular = _invert(obj.information(u), len(theta))
+    with np.errstate(all="ignore"):
+        cov = cov * obj.sizes[:, None] * obj.sizes
+        errors = np.sqrt(np.diag(cov))[:k]
+    if not np.all(np.isfinite(cov)) or np.any(np.diag(cov) <= 0):
+        cov, singular = np.full_like(cov, np.inf), True
+    elif k:
+        singular = singular or out_of_reach(lambda p: obj.slopes(p, theta[:k], theta[k:]), theta[:k], errors)
     message = "converged" if converged else "stopped before converging"
     return Solution(theta[:k], theta[k:], float(value), cov, singular, converged, message)

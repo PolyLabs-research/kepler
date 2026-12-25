@@ -185,7 +185,7 @@ def identify(value: float, stderr: float, k: float = 2.0, named: bool = True,
     if not (math.isfinite(value) and math.isfinite(stderr)) or stderr < 0:
         raise ValueError("value and stderr must be finite, stderr >= 0")
     size = abs(value)
-    sigma = max(stderr, 1e-15 * max(size, 1.0))
+    sigma = max(stderr, 1e-15 * size) or 1e-300
     if size <= k * sigma:
         return [ConstantMatch("0", 0.0, -value / sigma, 0.0, 1.0, 1, False)]
     sign = "-" if value < 0 else ""

@@ -57,21 +57,6 @@ from kepler.expression import X
 ArrayPair = Tuple[np.ndarray, np.ndarray]
 
 
-def _nonzero(value: float, scale: float = 1.0) -> float:
-    """`value`, moved off zero (and off non-finite values) so it survives as a constant.
-
-    Only an exact zero is moved (SymPy drops a zero Float literal, and with it the constant). A
-    small value is often right: a power law's amplitude in kilometres and days is about 1e-8,
-    and moving it to a thousandth of the largest y, as this once did below 1e-9 of it, started
-    the fit eight orders of magnitude away (benchmark/HISTORY.md, Jupiter's moons)."""
-    scale = abs(float(scale)) if np.isfinite(scale) and abs(scale) > 0 else 1.0
-    if not np.isfinite(value):
-        return scale
-    if value == 0.0:
-        return 1e-3 * scale
-    return float(value)
-
-
 def _line(u: np.ndarray, v: np.ndarray) -> Tuple[float, float]:
     """(slope, intercept) of a least-squares line, (0, mean) when u does not vary."""
     if len(u) < 2 or np.ptp(u) == 0:
@@ -99,29 +84,61 @@ def _guess_linear(x, y):
     return [slope, intercept]
 
 
+def _scan(design: Callable[[float], np.ndarray], shapes: Sequence[float], y: np.ndarray):
+    """(constants, shape) of the least-squares fit of y to the columns design(shape) that leaves
+    least over the `shapes`, or None when none of them is finite."""
+    best = None
+    for shape in shapes:
+        columns = design(shape)
+        if not np.all(np.isfinite(columns)):
+            continue
+        sol, _, _, _ = np.linalg.lstsq(columns, y, rcond=None)
+        resid = float(np.sum((columns @ sol - y) ** 2))
+        if best is None or resid < best[0]:
+            best = (resid, [float(v) for v in sol], float(shape))
+    return None if best is None else best[1:]
+
+
+# Exponents to scan, and rates in units of one over the range of x.
+_EXPONENTS = np.concatenate([-np.geomspace(0.05, 4.0, 40), np.geomspace(0.05, 4.0, 40)])
+_RATES = np.concatenate([-np.geomspace(0.1, 20.0, 24), np.geomspace(0.1, 20.0, 24)])
+_LARGEST = 350.0  # exp() of more has a square that overflows, and with it the constant's variance
+
+
 def _guess_power(x, y):
     if np.all(y > 0):
         b, log_a = _line(np.log(x), np.log(y))
-        return [math.exp(log_a), b]
-    return [float(np.mean(y)) or 1.0, 0.5]
+        if abs(b * float(np.mean(np.log(x)))) <= _LARGEST:
+            return [math.exp(log_a), b]
+    middle = float(np.exp(np.mean(np.log(x))))
+    found = _scan(lambda b: (x / middle)[:, None] ** b, _EXPONENTS, y)
+    if found is None:  # x at or below zero: outside the law's domain, but it still gets constants
+        return [float(np.mean(y)), 0.5]
+    (a,), b = found
+    return [a * middle ** -b, b]
 
 
 def _guess_exponential(x, y, area: bool = False):
     u = x ** 2 if area else x
     if np.all(y > 0):
         b, log_a = _line(u, np.log(y))
-        return [math.exp(log_a), b]
-    span = float(np.ptp(u)) or 1.0
-    return [float(np.mean(y)) or 1.0, 1.0 / span]
+        if abs(b * float(np.mean(u))) <= _LARGEST:
+            return [math.exp(log_a), b]
+    middle, span = float(np.mean(u)), float(np.ptp(u))
+    if span == 0:
+        return [float(np.mean(y)), 0.0]
+    rates = [r / span for r in _RATES if abs(r * middle / span) <= _LARGEST]
+    (a,), b = _scan(lambda b: np.exp(b * (u - middle))[:, None], rates, y) if rates else ((float(np.mean(y)),), 0.0)
+    return [a * math.exp(-b * middle), b]
 
 
 def _guess_logistic(x, y):
     order = np.argsort(x)
     xs, ys = x[order], y[order]
-    c = float(np.max(ys)) if np.max(ys) > 0 else 1.0
-    span = float(np.ptp(xs)) or 1.0
-    trend = np.sign(np.corrcoef(xs, ys)[0, 1]) if len(xs) > 1 and np.ptp(ys) > 0 else 1.0
-    k = (trend or 1.0) * 4.0 / span
+    c = float(np.max(ys)) if np.max(ys) > 0 else float(np.min(ys))
+    span = float(np.ptp(xs)) or float(np.max(np.abs(xs))) or 1.0
+    trend = np.sign(np.corrcoef(xs, ys)[0, 1]) if np.ptp(xs) > 0 and np.ptp(ys) > 0 else 1.0
+    k = (trend or 1.0) * (1.0 if c >= 0 else -1.0) * 4.0 / span
     half = c / 2.0
     x0 = float(np.median(xs))
     for i in range(len(xs) - 1):
@@ -136,19 +153,12 @@ def _guess_logistic(x, y):
 
 
 def _guess_shifted_power(x, y):
-    best = None
-    for b in np.concatenate([-np.geomspace(0.05, 4.0, 40), np.geomspace(0.05, 4.0, 40)]):
-        design = np.column_stack([np.ones_like(x), x ** b])
-        if not np.all(np.isfinite(design)):
-            continue
-        sol, _, _, _ = np.linalg.lstsq(design, y, rcond=None)
-        resid = float(np.sum((design @ sol - y) ** 2))
-        if best is None or resid < best[0]:
-            best = (resid, float(sol[0]), float(sol[1]), float(b))
-    if best is None:
-        return [float(np.mean(y)) or 1.0, 1.0, -1.0]
-    _, c, a, b = best
-    return [c, a, b]
+    middle = float(np.exp(np.mean(np.log(x))))
+    found = _scan(lambda b: np.column_stack([np.ones_like(x), (x / middle) ** b]), _EXPONENTS, y)
+    if found is None:  # outside the law's domain
+        return [float(np.mean(y)), 1e-3 * _scale(y), -1.0]
+    (c, a), b = found
+    return [c, a * middle ** -b, b]
 
 
 def _crossings(x: np.ndarray, y: np.ndarray, level: float) -> List[float]:
@@ -207,10 +217,9 @@ def _guess_fss_logistic(v, y):
         cx = np.array([c[1] for c in centres])
         design = np.column_stack([np.ones_like(sz), 1.0 / sz])
         (r, a), *_ = np.linalg.lstsq(design, cx, rcond=None)
-    elif centres:
-        r, a = centres[0][1], 0.1
-    else:
-        r, a = float(np.median(rho)), 0.1
+    else:  # a drift of a hundredth of the densities' range at the middle size
+        r = centres[0][1] if centres else float(np.median(rho))
+        a = 0.01 * (float(np.ptp(rho)) or float(np.max(np.abs(rho))) or 1.0) * float(np.median(L))
     s = 0.5
     w = (trend or 1.0) * float(np.median(slopes)) / float(np.max(L)) ** s
     return [r, a, 1.0, w, s]
@@ -224,8 +233,8 @@ def _decay_guess(x, y, level: float):
     tail = max(1, len(ys) // 5)
     c = float(np.mean(ys[-tail:]))
     gap = ys - c
-    a = float(gap[0]) if gap[0] != 0 else float(np.max(np.abs(gap))) or 1.0
-    span = float(np.ptp(xs)) or 1.0
+    a = float(gap[0]) if gap[0] != 0 else float(np.max(np.abs(gap))) or 1e-3 * _scale(ys)
+    span = float(np.ptp(xs)) or float(np.max(np.abs(xs))) or 1.0
     t = span / 3.0
     shrunk = np.flatnonzero(np.abs(gap) <= level * abs(a))
     if len(shrunk) and xs[shrunk[0]] > xs[0]:
@@ -235,7 +244,7 @@ def _decay_guess(x, y, level: float):
 
 def _guess_relaxation(x, y):
     c, a, tau, x0 = _decay_guess(x, y, math.exp(-1.0))
-    return [c, a * math.exp(min(x0 / tau, 50.0)), tau]
+    return [c, a * math.exp(min(x0 / tau, _LARGEST)), tau]
 
 
 def _guess_stretched(x, y):
@@ -326,8 +335,28 @@ class Law:
             values = [1.0] * len(self.params)
         if len(values) != len(self.params):
             raise RuntimeError(f"{self.name}: guess gave {len(values)} values for {len(self.params)} parameters")
-        scale = _scale(y)
-        return [_nonzero(v, scale if i == 0 else 1.0) for i, v in enumerate(values)]
+        return self._off_zero(values, x, y)
+
+    def _off_zero(self, values: List[float], x, y: np.ndarray) -> List[float]:
+        """`values` with an exact zero (SymPy drops a zero Float literal, and with it the constant),
+        or one that is not finite, moved to a thousandth of the change in that constant that moves the
+        law by the largest y. Nothing else is moved, however small: a power law's amplitude in
+        kilometres and days is about 1e-8, and moving it to a thousandth of the largest y, as this
+        once did, started the fit eight orders of magnitude away (benchmark/HISTORY.md, Jupiter's
+        moons)."""
+        lost = [i for i, v in enumerate(values) if v == 0 or not math.isfinite(v)]
+        if not lost:
+            return values
+        from kepler.refine import gradient_fn
+
+        expr, symbols = self.parametrized()
+        cols = [x[v] for v in self.variables] if isinstance(x, dict) else [x]
+        there = [0.0 if i in lost else v for i, v in enumerate(values)]
+        with np.errstate(all="ignore"):
+            slopes = np.max(np.abs(gradient_fn(expr, symbols, self.variable_symbols())[1](cols, there)), axis=0)
+            sizes = _scale(y) / slopes
+        return [v if i not in lost else 1e-3 * float(sizes[i]) if np.isfinite(sizes[i]) and sizes[i] > 0 else 1e-3
+                for i, v in enumerate(values)]
 
     def skeleton(self, x: Optional[np.ndarray] = None, y: Optional[np.ndarray] = None) -> str:
         """The law with its starting constants as Float literals, e.g. '27.0*x**0.35'."""

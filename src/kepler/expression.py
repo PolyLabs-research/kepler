@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
 import sympy
 from sympy import Symbol
 
@@ -416,17 +417,26 @@ def round_floats(expr: sympy.Expr, digits: int = 6) -> sympy.Expr:
     return expr.xreplace(replacements) if replacements else expr
 
 
-def prune_small_terms(expr: sympy.Expr, tol: float) -> sympy.Expr:
+def prune_small_terms(expr: sympy.Expr, x, size: float, share: float = 1e-9) -> sympy.Expr:
     """
-    Drop top-level additive terms whose coefficient magnitude is below `tol`.
+    Drop top-level additive terms that are nowhere at the data's `x` above `share` of `size`, how
+    large y is there.
 
-    Least-squares refits leave behind terms like 1.6e-17*x or 3.7e-16; `tol`
-    should be tiny relative to the scale of y. Only the outermost sum is
+    Least-squares refits leave behind terms like 1.6e-17*x or 3.7e-16. A coefficient says nothing by
+    itself: 3e-13 beside x**2 is a large term for x in microseconds. Only the outermost sum is
     touched so coefficients inside function arguments are never altered.
     """
-    if tol <= 0 or not isinstance(expr, sympy.Add):
+    if not isinstance(expr, sympy.Add):
         return expr
-    kept = [term for term in expr.args if abs(float(term.as_coeff_Mul()[0])) >= tol]
+    x = np.asarray(x, dtype=np.float64)
+
+    def largest(term: sympy.Expr) -> float:
+        plain = sympy.sympify(str(term), locals={"x": X})  # "(x - 2000)" may stand as one symbol
+        with np.errstate(all="ignore"):
+            values = np.abs(np.asarray(sympy.lambdify(X, plain, modules="numpy")(x), dtype=np.complex128))
+        return float(np.max(values)) if np.all(np.isfinite(values)) else math.inf
+
+    kept = [term for term in expr.args if largest(term) > share * size]
     if len(kept) == len(expr.args):
         return expr
     return sympy.Add(*kept) if kept else sympy.Float(0.0)
@@ -457,7 +467,7 @@ def format_ode_equation(params: Dict[str, float], digits: int = 6) -> str:
     if params.get("order") == 1:
         return f"dx/dt = {_fmt(params['a'], digits)}*x"
     text = "x''"
-    if abs(params["C1"]) > 1e-12:
+    if params["C1"] != 0.0:
         text += _signed_term(params["C1"], "x'", digits)
     text += _signed_term(params["C2"], "x", digits)
     return text + " = 0"

@@ -24,7 +24,9 @@ Each gives
 
 Outside its domain (a probability below 0, a rate or median below 0) a law's -ln L is
 continued by the quadratic Taylor expansion of ln at a tiny epsilon, so it stays finite and
-smooth and rises steeply: an optimiser that steps outside is pushed back without a crash.
+smooth and rises steeply: an optimiser that steps outside is pushed back without a crash. The
+epsilon is 1e-12 of a probability or of an expected count, which are bare numbers, and of the middle
+one of the times, which are not.
 """
 from __future__ import annotations
 
@@ -35,18 +37,17 @@ import numpy as np
 from scipy.special import log_ndtr
 
 _EPS = 1e-12
-_LOG_EPS = math.log(_EPS)
 _HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
 
 
-def _xlog(mu: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """(ln mu, 1/mu) for mu >= EPS, continued below EPS by ln's second-order expansion."""
+def _xlog(mu: np.ndarray, eps: float = _EPS) -> Tuple[np.ndarray, np.ndarray]:
+    """(ln mu, 1/mu) for mu >= eps, continued below eps by ln's second-order expansion."""
     m = np.asarray(mu, dtype=np.float64)
-    inside = m >= _EPS
-    safe = np.where(inside, m, _EPS)
-    d = m - _EPS
-    value = np.where(inside, np.log(safe), _LOG_EPS + d / _EPS - d * d / (2.0 * _EPS ** 2))
-    slope = np.where(inside, 1.0 / safe, 1.0 / _EPS - d / _EPS ** 2)
+    inside = m >= eps
+    safe = np.where(inside, m, eps)
+    d = (m - eps) / eps
+    value = np.where(inside, np.log(safe), math.log(eps) + d - d * d / 2.0)
+    slope = np.where(inside, 1.0 / safe, (1.0 - d) / eps)
     return value, slope
 
 
@@ -94,6 +95,15 @@ class Likelihood:
 
     def fisher(self, mu: np.ndarray) -> Optional[np.ndarray]:
         return None
+
+    def weight(self, mu: np.ndarray, extra: Sequence[float] = ()) -> np.ndarray:
+        """About how much each row says of mu there: `fisher`, or a stand-in where it has no closed
+        form. For the constants' natural units, not for their errors."""
+        return self.fisher(mu)
+
+    def extra_sizes(self) -> np.ndarray:
+        """The natural units of the nuisance constants."""
+        return np.zeros(0)
 
     def saturated(self) -> Optional[float]:
         return None
@@ -235,6 +245,7 @@ class CensoredLogNormal(Likelihood):
             raise ValueError(f"times has {len(t)} rows but censored has {len(cens)}")
         self.t, self.cens = t, cens
         self.log_t = np.log(t)
+        self.eps = _EPS * float(np.median(t)) if len(t) else _EPS
         # Where each run would have stopped (for simulating the same design): a censored row's
         # own bound, and no limit for an event unless `caps` says otherwise.
         self.caps = np.where(cens, t, np.inf) if caps is None else np.broadcast_to(
@@ -255,8 +266,15 @@ class CensoredLogNormal(Likelihood):
         spread = float(np.std(events)) if len(events) > 1 else 0.5
         return [math.log(max(spread, 0.05))]
 
+    def extra_sizes(self) -> np.ndarray:
+        return np.array([1.0 / math.sqrt(2.0 * max(self.n_events, 1))])
+
+    def weight(self, mu, extra=(0.0,)):
+        _, dlm = _xlog(mu, self.eps)
+        return (dlm / math.exp(float(extra[0]))) ** 2
+
     def _z(self, mu, extra):
-        lm, dlm = _xlog(mu)
+        lm, dlm = _xlog(mu, self.eps)
         s = math.exp(float(extra[0]))
         return (self.log_t - lm) / s, dlm, s
 

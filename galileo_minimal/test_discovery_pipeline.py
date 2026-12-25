@@ -107,14 +107,37 @@ def test_formatting_helpers():
     assert format_ode_equation({"order": 2, "C1": -0.5, "C2": 4.0}) == "x'' - 0.5*x' + 4*x = 0"
     assert format_ode_equation({"order": 1, "a": -0.4}) == "dx/dt = -0.4*x"
     assert format_ar_equation([0.7, -0.2]) == "y[t] = 0.7*y[t-1] + -0.2*y[t-2]"
-    pruned = prune_small_terms(sympy.Float(2.0) * X + sympy.Float(1e-15), 1e-9)
+    x = np.linspace(0.0, 10.0, 21)
+    pruned = prune_small_terms(sympy.Float(2.0) * X + sympy.Float(1e-15), x, 20.0)
     assert expression_to_string(pruned) == "2.0*x"
+    # a small coefficient of a large term stays: x in microseconds
+    kept = sympy.Float(3e-13) * X ** 2 + sympy.Float(5e-7) * X + sympy.Float(2.0)
+    assert prune_small_terms(kept, x * 1e6, 40.0) == kept
     assert expression_to_string(sympy.Float(1.23456789) * X) == "1.23457*x"
 
 
 # =============================================================================
 # normalize.py
 # =============================================================================
+
+@pytest.mark.parametrize("unit", [1e-19, 1e-12, 1e-3, 1e6, 1e15])
+@pytest.mark.parametrize("model, domain", [("polynomial", "algebraic"), ("transcendental", "algebraic"),
+                                           ("linear_ode", "dynamical")])
+def test_normalised_data_do_not_depend_on_the_unit(model, domain, unit):
+    x = np.linspace(0.5, 12.0, 40)
+    y = 4.5 * np.log(x) - 3.0
+    one = fit_normalization(x, y, model, domain)
+    curve = sympy.Float(0.3) * sympy.exp(-X) + 1
+
+    def printed(norm):
+        return sympy.lambdify(X, sympy.sympify(str(norm.readable_inverse(curve)), locals={"x": X}), "numpy")
+
+    for a, b in ((unit, 1.0), (1.0, unit), (unit, unit)):
+        other = fit_normalization(x * a, y * b, model, domain)
+        for mine, theirs in zip(one.transform(x, y), other.transform(x * a, y * b)):
+            assert theirs == pytest.approx(mine, rel=1e-9, abs=1e-9)
+        assert printed(other)(x * a) / b == pytest.approx(printed(one)(x), rel=1e-6)  # and so is the text
+
 
 def test_polynomial_normalisation_maps_into_training_frame():
     x = np.linspace(-50, 50, 80)

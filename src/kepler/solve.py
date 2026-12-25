@@ -109,6 +109,16 @@ def data_size(target: np.ndarray, weights: np.ndarray) -> float:
     return size / math.sqrt(len(target)) if math.isfinite(size) and size > 0 else 1.0
 
 
+def least_sum(target: np.ndarray, weights: np.ndarray, space: str = "linear") -> float:
+    """The sum of squares that rounding alone leaves of a law that holds exactly. A smaller one says
+    nothing: which of two laws that both hold has the less of it is an accident of the last digit,
+    and of the unit."""
+    size = np.maximum(np.abs(target), 1.0) if space == "log" else np.abs(target)
+    with np.errstate(all="ignore"):
+        out = float(np.sum((16 * np.finfo(float).eps * size * weights) ** 2))
+    return out if math.isfinite(out) and out > 1e-300 else 1e-300
+
+
 def on_scale(value: Callable, slopes: Callable, target: np.ndarray, weights: np.ndarray,
              space: str = "linear") -> Tuple[Callable, Callable]:
     """(weighted residuals, their slopes) as functions of the constants, on the scale of the fit,
@@ -231,15 +241,26 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
         if most <= 0:
             break
         s = _natural(lean(theta), theta)
-        kwargs, first = {}, theta / s
+        # SciPy's first step is as long as the constants it starts from. Starting values that are
+        # small beside the data (a caller's 1.0*x + 1.0 for y of 1e9) would make it so short that the
+        # sum of squares hardly falls, and the fit would end there. Each constant is counted from a
+        # point at least one natural unit away.
+        start_at = theta / s
+        first = np.where(np.abs(start_at) >= 1.0, start_at, np.where(start_at < 0, -1.0, 1.0))
+        here = theta
+
+        def constants(u):
+            return here + (u - first) * s
+
+        kwargs = {}
         if bound is not None:
-            kwargs["bounds"] = (-bound / s, bound / s)
-            first = np.clip(first, -bound * (1 - 1e-9) / s, bound * (1 - 1e-9) / s)
-        solution = least_squares(lambda u: bounded(over(u * s), limit), first, jac=lambda u: lean(u * s) * s,
-                                 method="trf", x_scale="jac", max_nfev=most, ftol=tolerance, xtol=tolerance,
-                                 gtol=None, **kwargs)
+            here = np.clip(theta, -bound * (1 - 1e-9), bound * (1 - 1e-9))
+            kwargs["bounds"] = ((-bound - here) / s + first, (bound - here) / s + first)
+        solution = least_squares(lambda u: bounded(over(constants(u)), limit), first,
+                                 jac=lambda u: lean(constants(u)) * s, method="trf", x_scale="jac",
+                                 max_nfev=most, ftol=tolerance, xtol=tolerance, gtol=None, **kwargs)
         used += int(solution.nfev)
-        theta, r, j = solution.x * s, solution.fun, solution.jac / s
+        theta, r, j = constants(solution.x), solution.fun, solution.jac / s
         left, step = _onto(j, r)
         exact = _rounding(r, size / unit)
         # The sum of squares is flat at its least, so a tolerance on it leaves the constants right to

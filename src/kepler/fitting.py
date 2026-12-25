@@ -74,7 +74,7 @@ from kepler.refine import (
     parametrize,
     r_squared,
 )
-from kepler.solve import covariance, data_size, lengths, minimise, on_scale, out_of_reach
+from kepler.solve import covariance, data_size, least_sum, lengths, minimise, on_scale, out_of_reach
 
 Skeleton = Union[str, sympy.Expr, Law]
 XData = Union[Sequence[float], np.ndarray, Mapping[str, Sequence[float]]]
@@ -566,7 +566,7 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
     singular = singular or out_of_reach(slopes, params, stderr)
     # Known errors: -2 ln L is the chi-square. Unknown error size, profiled out: n ln(RSS / n).
     known = weighted and absolute_sigma
-    neg2 = rss if known else float(n * math.log(max(rss, 1e-300) / n))
+    neg2 = rss if known else float(n * math.log(max(rss, least_sum(target, weights, space)) / n))
     bic, aicc = information(neg2, n, k)
 
     return Fit(
