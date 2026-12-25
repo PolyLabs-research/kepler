@@ -1,6 +1,6 @@
 # Kepler's benchmark
 
-Two questions, each answered against marks written down before the run that tests them:
+Three questions, each answered against marks written down before the run that tests them:
 
 1. **Can Kepler's error bars be trusted when there are few runs?** (`calibration.py`) Data are
    drawn from a known law, so the law is true by construction. Its held-out test should then
@@ -12,6 +12,9 @@ Two questions, each answered against marks written down before the run that test
    elsewhere (Kepler's third law for the planets and Jupiter's moons, a capacitor's discharge,
    Newton's cooling, Michaelis and Menten's enzyme law); and three historical series measuring
    a physical constant whose modern value is known.
+3. **Does Kepler say the same of the same data in another unit?** (`units.py`) Runs drawn from a known
+   law are read in ten units of x and y: which law is first, which are refused, every curve, band and p.
+   Laws that the data determine have to be accepted in all of them, and nonsense refused.
 
 ```bash
 python benchmark/datasets.py fetch       # download the data, checking every file's checksum
@@ -24,6 +27,7 @@ python benchmark/scatter.py --salt 41 --replicates 1000 --out benchmark/results/
 python benchmark/groups.py --salt 51 --replicates 1000 --out benchmark/results/groups-look
 python benchmark/medians.py --salt 61 --replicates 1000 --out benchmark/results/medians-look
 python benchmark/scoring.py --salt 73 --replicates 200 --out benchmark/results/scoring-look2
+python benchmark/units.py --salt 81 --replicates 6 --out benchmark/results/units-look
 ```
 
 `realdata.py` takes a few seconds; `calibration.py` about six minutes per thousand questions

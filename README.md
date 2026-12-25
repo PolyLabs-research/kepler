@@ -56,6 +56,25 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
 - The MCP server gains `fit_skeleton`: a language model proposes an equation and gets its
   constants fitted. `verify_equation` never refits.
 
+### Units, and constants that the data do not reach
+
+The same measurements in metres and in nanometres get the same answer: the same law first, the same
+curve, bands and p, and constants that differ by the change of unit alone (`benchmark/units.py`: ten
+units, x and y times anything from 1e-19 to 1e19). Give x and y in whatever unit they come in.
+
+What a fit says of its own constants does not depend on the unit either (`kepler.solve`):
+
+- `f.ill_conditioned` is set, and `rank` does not let the law win, when the fit has not converged, when
+  the data cannot tell its constants apart ("constants not identifiable from these data"), or when a
+  constant's error is so large that the curve's slope says nothing at that distance.
+- A curve at its limit is not refused for that. A step sharper than the settings are apart fits the
+  better the sharper it is, for ever, and a decay that is over before the second setting the faster.
+  The curve and the other constants are settled all the same: the message says which constants the data
+  only bound ("the data only bound k, x0: the curve is at its limit there"), and their errors are far
+  larger than themselves.
+- When a law that was refused fits better than the winner by more than the Occam window, `rank` says so
+  in its note, and `confident` is False.
+
 ### Repeated runs: error bars from the runs themselves
 
 An experiment run several times at each setting can hand Kepler the runs and let it make the
@@ -203,7 +222,9 @@ that grows; Poisson counts pay a little for it (0.8% to 1.7%, where one dispersi
 - Times that are sometimes only bounds (a run that hit its cap before the event) take
   `likelihood="censored"`: one row per run, `censored` marking the bounds, each time
   log-normal about the law with a fitted spread (`Fit.nuisance["log_spread"]`). Dropping the
-  bounds, or reading them as times, biases a growth law low; this uses both.
+  bounds, or reading them as times, biases a growth law low; this uses both. The spread comes from
+  the same few times, so errors and bands are those of a t with as many degrees of freedom as events
+  are left over (`Fit.error_dof`).
 
 ### Several variables, and several groups
 
@@ -243,9 +264,15 @@ or by simulation when the scatter varies), which does not depend on how the law 
 distinguished": BIC's pick between two patterns with as many constants each is a coin's when
 the data cannot tell them apart.
 
-Compare the groups' level inside the data. A power law's amplitude is its value at x = 1, an
-exponential's at x = 0, usually far from anything measured, where it trades off with the
-exponent. `anchor="centre"` (or a value of x) writes the law about a point inside the data,
+Whether two power laws share an amplitude is a question about x = 1, and that is another place in
+metres than in kilometres. So `compare_sharing_runs` and `compare_sharing` count x in units of the
+middle setting unless told otherwise (`anchor="unit"`; None asks at the law's own origin), and say so
+in `Sharing.anchor`. An exponential's amplitude, its value at x = 0, is the same in every unit, and is
+left alone.
+
+To compare the groups' level inside the data for any law, use `anchor="centre"` (or a value of x). A
+power law's amplitude is its value at x = 1, an exponential's at x = 0, usually far from anything
+measured, where it trades off with the exponent. The anchor writes the law about a point inside the data,
 `a*(x/16)**b` for `a*x**b`, so that its first constant is the law's value there:
 
 ```python
