@@ -14,7 +14,9 @@ Three entry points, one per data shape:
     refine_ode(params, t, y)        linear ODEs       -> dict
 
 Every path reports RMSE before and after, R^2 after, and whether the fitted
-constants were accepted (they are only accepted when they reduce RMSE).
+constants were accepted (they are only accepted when they reduce RMSE). The
+least squares and the judgement of what it found are kepler.solve's, the same
+in every unit of x and y.
 
 Degenerate fits
 ---------------
@@ -36,53 +38,23 @@ optimiser minimised.
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import sympy
-from scipy.integrate import odeint
-from scipy.optimize import least_squares
 
 from kepler.expression import X
+from kepler.solve import (
+    TOLD_APART,
+    condition_number,
+    data_size,
+    minimise,
+    on_scale,
+)
 
-_PENALTY = 1e6
-# A least-squares fit with an analytic Jacobian (kepler.fitting, kepler.joint) stops on these
-# tolerances, not SciPy's defaults (1e-8). In a flat valley the sum of squares settles long
-# before the constants: with the defaults NIST's ENSO problem came out with its sum of squares
-# right to 8.5 digits and its constants to 3.1 (benchmark/HISTORY.md). 1e-15 is just above double
-# precision's epsilon. The fits in this module difference their Jacobian numerically, which is
-# good to about 1e-8 at best (worse for a constant far below 1, where SciPy's step is larger than
-# the constant), so they keep SciPy's defaults: tighter tolerances there cannot be met, and the
-# fit runs to its evaluation limit.
-TOLERANCES = {"ftol": 1e-15, "xtol": 1e-15, "gtol": 1e-15}
-# gtol is a limit on the gradient itself, which goes as one over the unit of y: with y of 1e17 it is
-# met wherever the fit starts. A fit that starts at an answer and is to better it does without.
-BETTERING = {**TOLERANCES, "gtol": None}
-# A residual that is not finite (a law outside its domain) is replaced by a penalty, and a finite
-# one is clipped to the same limit. The limit was an absolute 1e6, which flattened the cost
-# wherever a law's residuals are larger than that: NIST's MGH10 has residuals of 1.7e7 at its
-# first start, the optimiser saw no slope, stopped, and the fit was reported a success. It is
-# now a thousand times the largest residual at the starting values (1e6 at least, as before,
-# and never past 1e150, where a square would overflow).
-_LIMIT = 1e150
-NOT_CONVERGED = "stopped at the evaluation limit before converging"
-
-
-def clip_limit(start_residuals) -> float:
-    """The limit residuals are clipped to, from the residuals at the starting values."""
-    r = np.asarray(start_residuals, dtype=np.float64)
-    finite = np.abs(r[np.isfinite(r)])
-    largest = float(np.max(finite)) if finite.size else 0.0
-    return float(min(_LIMIT, max(_PENALTY, 1e3 * largest)))
-
-
-def bounded(residuals, limit: float) -> np.ndarray:
-    """Residuals clipped to +-limit, and a non-finite residual replaced by the limit."""
-    r = np.asarray(residuals, dtype=np.float64)
-    return np.where(np.isfinite(r), np.clip(r, -limit, limit), limit)
 ILL_CONDITIONED_RATIO = 10.0     # top-level term rms / signal rms (legit sums stay well below)
-ILL_CONDITIONED_COND = 1e12      # Jacobian condition number at the solution
 AR_STATIONARY_MARGIN = 0.99      # max characteristic-root modulus for a stationary AR
 
 
@@ -145,6 +117,70 @@ def compile_numpy(args: Tuple[sympy.Symbol, ...], expr) -> object:
     return sympy.lambdify(list(args), list(expr) if isinstance(expr, tuple) else expr, modules="numpy")
 
 
+@functools.lru_cache(maxsize=1024)
+def _derivatives(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...]) -> Tuple[sympy.Expr, ...]:
+    return tuple(sympy.diff(param_expr, s) for s in symbols)
+
+
+def _real(values, n: int) -> np.ndarray:
+    """`values` as n floats. An imaginary part that rounding left is dropped; a value with a real one
+    is not finite."""
+    arr = np.asarray(values)
+    if np.iscomplexobj(arr):
+        size = np.abs(arr[np.isfinite(arr)])
+        arr = np.where(np.abs(arr.imag) <= 1e-9 * (np.max(size) if size.size else 0.0), arr.real, np.nan)
+    return np.broadcast_to(arr.astype(np.float64), (n,)).copy()
+
+
+def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol]):
+    """f and df/dp as numpy functions of (columns, params), `columns` holding one array per
+    variable, all of one length m; each returns float arrays of m rows. A slope that cannot be
+    written out, or that is not finite where the law is, is taken by differences."""
+    args = (*variables, *symbols)
+    f = compile_numpy(args, param_expr)
+    exact = None
+    if symbols:
+        try:
+            exact = compile_numpy(args, _derivatives(param_expr, tuple(symbols)))
+        except Exception:  # a derivative that NumPy has no words for
+            exact = None
+
+    def value(cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
+        with np.errstate(all="ignore"):
+            return _real(f(*cols, *params), len(cols[0]))
+
+    def difference(cols, params, j: int) -> np.ndarray:
+        h = 1e-6 * (abs(float(params[j])) or 1.0)
+        up, down = [float(v) for v in params], [float(v) for v in params]
+        up[j] += h
+        down[j] -= h
+        with np.errstate(all="ignore"):
+            return (value(cols, up) - value(cols, down)) / (up[j] - down[j])
+
+    def grad(cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
+        m = len(cols[0])
+        if not symbols:
+            return np.zeros((m, 0))
+        try:
+            with np.errstate(all="ignore"):
+                out = np.column_stack([_real(c, m) for c in exact(*cols, *params)])
+        except Exception:
+            return np.column_stack([difference(cols, params, j) for j in range(len(symbols))])
+        bad = ~np.isfinite(out)
+        if np.any(bad):
+            # A derivative such as x**b * log(x) is 0 * -inf at x = 0, though its limit is finite:
+            # where the law itself is finite, difference it numerically instead.
+            rows = np.flatnonzero(np.any(bad, axis=1))
+            sub = [c[rows] if np.ndim(c) else c for c in cols]
+            if np.all(np.isfinite(value(sub, params))):
+                for j in np.flatnonzero(np.any(bad, axis=0)):
+                    col = out[rows, j]
+                    out[rows, j] = np.where(np.isfinite(col), col, difference(sub, params, j))
+        return out
+
+    return value, grad
+
+
 def _as_float(v: float) -> Optional[float]:
     v = float(v)
     return v if np.isfinite(v) else None
@@ -154,23 +190,17 @@ def _as_float(v: float) -> Optional[float]:
 # Metrics and diagnostics
 # =============================================================================
 
-def _finite_pred(pred, n: int) -> np.ndarray:
-    pred = np.asarray(pred)
-    if np.iscomplexobj(pred):
-        pred = np.where(np.abs(pred.imag) < 1e-9, pred.real, np.nan)
-    pred = np.broadcast_to(pred.astype(np.float64, copy=False), (n,))
-    return pred
 
 
 def rmse(pred: np.ndarray, y: np.ndarray) -> float:
-    pred = _finite_pred(pred, len(y))
+    pred = _real(pred, len(y))
     if not np.all(np.isfinite(pred)):
         return float("inf")
     return float(np.sqrt(np.mean((pred - y) ** 2)))
 
 
 def r_squared(pred: np.ndarray, y: np.ndarray) -> float:
-    pred = _finite_pred(pred, len(y))
+    pred = _real(pred, len(y))
     if not np.all(np.isfinite(pred)):
         return float("-inf")
     ss_res = float(np.sum((y - pred) ** 2))
@@ -195,29 +225,19 @@ def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol:
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     signal = float(np.sqrt(np.mean(y ** 2)))
-    if not np.isfinite(signal) or signal < 1e-12:
+    if not np.isfinite(signal) or signal == 0:
         return float("nan")
     worst = 0.0
     for term in sympy.Add.make_args(expr):
         try:
             with np.errstate(all="ignore"):
-                vals = _finite_pred(compile_numpy((x_symbol,), term)(x), len(y))
+                vals = _real(compile_numpy((x_symbol,), term)(x), len(y))
         except Exception:
             return float("nan")
         if not np.all(np.isfinite(vals)):
             return float("inf")
         worst = max(worst, float(np.sqrt(np.mean(vals ** 2))))
     return worst / signal
-
-
-def _condition_number(jac) -> float:
-    try:
-        jac = np.asarray(jac, dtype=np.float64)
-        if jac.size == 0 or not np.all(np.isfinite(jac)):
-            return float("nan")
-        return float(np.linalg.cond(jac))
-    except Exception:
-        return float("nan")
 
 
 # =============================================================================
@@ -303,6 +323,19 @@ def _point_weights(sigma, y: np.ndarray, space: str) -> np.ndarray:
     return 1.0 / s
 
 
+def fitted_expression(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], params: Sequence[float],
+                      x_symbol: sympy.Symbol = X) -> sympy.Expr:
+    """The law with its constants in place, a polynomial expanded."""
+    fitted = _substitute(param_expr, symbols, params)
+    return sympy.expand(fitted) if fitted.is_polynomial(x_symbol) else fitted
+
+
+def cancels(expression: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol: sympy.Symbol = X) -> bool:
+    """Whether a fitted law owes its fit to large terms that cancel (module docstring)."""
+    ratio = cancellation_ratio(expression, x, y, x_symbol)
+    return not math.isnan(ratio) and ratio > ILL_CONDITIONED_RATIO
+
+
 def _fit_parametrized(
     expr: sympy.Expr,
     param_expr: sympy.Expr,
@@ -328,23 +361,17 @@ def _fit_parametrized(
                 space=space, weighted=sigma is not None)
 
     try:
-        func = compile_numpy((x_symbol, *symbols), param_expr)
+        value, grad = gradient_fn(param_expr, symbols, (x_symbol,))
     except Exception as exc:  # pragma: no cover - defensive
         return RefineResult(expression=expr, message=f"could not compile: {exc}", **base)
 
     def predict(params: Sequence[float]) -> np.ndarray:
-        with np.errstate(all="ignore"):
-            try:
-                return _finite_pred(func(x, *params), n)
-            except Exception:
-                return np.full(n, np.nan)
+        try:
+            return value([x], params)
+        except Exception:
+            return np.full(n, np.nan)
 
-    def fit_residuals(params: Sequence[float]) -> np.ndarray:
-        pred = predict(params)
-        if space == "log":
-            with np.errstate(all="ignore"):
-                pred = np.where(pred > 0, np.log(np.where(pred > 0, pred, 1.0)), np.nan)
-        return (pred - target) * weights
+    fit_residuals, slopes = on_scale(predict, lambda p: grad([x], p), target, weights, space)
 
     def fit_rms(params: Sequence[float]) -> float:
         res = fit_residuals(params)
@@ -352,21 +379,21 @@ def _fit_parametrized(
             return float("inf")
         return float(np.sqrt(np.mean(res ** 2)))
 
-    def finish(expression, params, rmse0, rmse1, r2, improved, message, jac=None) -> RefineResult:
+    def finish(expression, params, rmse0, rmse1, r2, improved, message, converged=True) -> RefineResult:
         res = RefineResult(expression=expression, parameters=[float(v) for v in params],
                            rmse_initial=rmse0, rmse=rmse1, r2=r2, improved=improved,
                            message=message, **base)
         res.fit_rms = fit_rms(params)
         res.n_constants = count_constants(expression)
         res.max_abs_parameter = float(np.max(np.abs(params))) if len(params) else float("nan")
-        res.condition_number = _condition_number(jac) if jac is not None else float("nan")
+        res.condition_number = condition_number(slopes(params)) if len(params) else float("nan")
         res.cancellation_ratio = cancellation_ratio(expression, x, y, x_symbol)
         at_bound = bound is not None and len(params) and res.max_abs_parameter >= bound * (1 - 1e-6)
         res.ill_conditioned = bool(
-            (np.isfinite(res.cancellation_ratio) and res.cancellation_ratio > ILL_CONDITIONED_RATIO)
-            or res.cancellation_ratio == float("inf")
+            (not math.isnan(res.cancellation_ratio) and res.cancellation_ratio > ILL_CONDITIONED_RATIO)
             or at_bound
-            or (np.isfinite(res.condition_number) and res.condition_number > ILL_CONDITIONED_COND)
+            or not converged
+            or (not math.isnan(res.condition_number) and res.condition_number > TOLD_APART)
         )
         return res
 
@@ -381,42 +408,26 @@ def _fit_parametrized(
         return finish(expr, p0, rmse0, rmse0, r2_0, False, "already exact")
 
     p_start = np.asarray(p0, dtype=np.float64)
-    kwargs = {}
     if bound is not None:
-        kwargs["bounds"] = (-bound, bound)
         p_start = np.clip(p_start, -bound * (1 - 1e-9), bound * (1 - 1e-9))
-    limit = clip_limit(fit_residuals(p_start))
-
-    def residuals(params: np.ndarray) -> np.ndarray:
-        return bounded(fit_residuals(params), limit)
-
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
+        sol = minimise(fit_residuals, p_start, slopes, size=data_size(target, weights), max_nfev=max_nfev,
+                       bound=bound)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"optimiser failed: {exc}")
 
-    cost1 = fit_rms(sol.x)
+    doubt = "" if sol.converged else f"; {sol.message}"
+    cost1 = fit_rms(sol.params)
     if not np.isfinite(cost1) or cost1 >= cost0 * (1 - 1e-9):
-        res = finish(expr, p0, rmse0, rmse0, r2_0, False, "fit did not improve on predicted constants")
-        if sol.status == 0:  # it ran out of evaluations: the starting values are not a fit
-            res.ill_conditioned = True
-            res.message = f"{res.message}; {NOT_CONVERGED}"
-        return res
-
+        return finish(expr, p0, rmse0, rmse0, r2_0, False,
+                      f"fit did not improve on predicted constants{doubt}", sol.converged)
     try:
-        refined = _substitute(param_expr, symbols, sol.x)
-        if refined.is_polynomial(x_symbol):
-            refined = sympy.expand(refined)
+        refined = fitted_expression(param_expr, symbols, sol.params, x_symbol)
     except Exception as exc:
         return finish(expr, p0, rmse0, rmse0, r2_0, False, f"could not substitute fitted constants: {exc}")
-
-    pred1 = predict(sol.x)
-    res = finish(refined, sol.x, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
-                 "constants refitted by least squares", jac=sol.jac)
-    if sol.status == 0:
-        res.ill_conditioned = True
-        res.message = f"{res.message}; {NOT_CONVERGED}"
-    return res
+    pred1 = predict(sol.params)
+    return finish(refined, sol.params, rmse0, rmse(pred1, y), r_squared(pred1, y), True,
+                  f"constants refitted by least squares{doubt}", sol.converged)
 
 
 def _refine_variant(
@@ -609,20 +620,24 @@ def refine_ar(y: np.ndarray, phi_initial: Sequence[float]) -> Dict[str, object]:
 # =============================================================================
 
 def simulate_linear_ode(params: Dict[str, float], t: np.ndarray, y0: float, v0: float = 0.0) -> np.ndarray:
-    """Simulate dx/dt = a*x or x'' + C1*x' + C2*x = 0 on the time grid t."""
-    t = np.asarray(t, dtype=np.float64)
-    if params["order"] == 1:
-        with np.errstate(over="ignore"):
-            return y0 * np.exp(params["a"] * (t - t[0]))
-    C1, C2 = params["C1"], params["C2"]
-
-    def system(state, _t):
-        x, v = state
-        return [v, -C1 * v - C2 * x]
-
+    """The solution of dx/dt = a*x or x'' + C1*x' + C2*x = 0 on the time grid t, in closed form (an
+    integrator's error limit would be a bare number beside x)."""
+    s = np.asarray(t, dtype=np.float64)
+    s = s - s[0]
     with np.errstate(all="ignore"):
-        sol = odeint(system, [y0, v0], t)
-    return sol[:, 0]
+        if params["order"] == 1:
+            return y0 * np.exp(params["a"] * s)
+        half, C2 = params["C1"] / 2.0, params["C2"]
+        push = v0 + half * y0
+        inside = half * half - C2
+        if inside <= 0:  # it swings: exp(-half s) (y0 cos ws + push sin ws / w)
+            w = math.sqrt(-inside)
+            return np.exp(-half * s) * (y0 * np.cos(w * s) + push * s * np.sinc(w * s / math.pi))
+        # Two exponentials, written by the slower one and the share the other has lost of it.
+        w = math.sqrt(inside)
+        slow = np.exp((-C2 / (half + w) if half > 0 else w - half) * s)
+        lost = -np.expm1(-2.0 * w * s)
+        return slow * (y0 * (1.0 - lost / 2.0) + push * lost / (2.0 * w))
 
 
 def refine_ode(
@@ -662,44 +677,39 @@ def refine_ode(
     def predict(p: np.ndarray) -> np.ndarray:
         prm, y_init, v_init = unpack(p)
         try:
-            return _finite_pred(simulate_linear_ode(prm, t, y_init, v_init), n)
+            return _real(simulate_linear_ode(prm, t, y_init, v_init), n)
         except Exception:
             return np.full(n, np.nan)
-
-    limit = clip_limit(predict(p0) - y)
-
-    def residuals(p: np.ndarray) -> np.ndarray:
-        return bounded(predict(p) - y, limit)
 
     pred0 = predict(p0)
     rmse0 = rmse(pred0, y)
     out["rmse_initial"] = _as_float(rmse0)
     out["initial_conditions"] = {"y0": y0, "v0": v0} if order == 2 else {"y0": y0}
 
-    kwargs = {}
     p_start = p0
     if bound is not None:
-        kwargs["bounds"] = (-bound, bound)
         p_start = np.clip(p0, -bound * (1 - 1e-9), bound * (1 - 1e-9))
-
+    # The constants' own sizes, for one that starts at zero: a rate is one over the time there is.
+    rate, height = 1.0 / float(t[-1] - t[0]), float(np.max(np.abs(y))) or 1.0
+    sizes = [rate, height] if order == 1 else [rate, rate ** 2, height, height * rate]
     try:
-        sol = least_squares(residuals, p_start, method="trf", x_scale="jac", max_nfev=max_nfev, **kwargs)
+        sol = minimise(lambda p: predict(p) - y, p_start, size=data_size(y, np.ones(n)), max_nfev=max_nfev,
+                       bound=bound, sizes=sizes)
     except Exception as exc:
         out.update(rmse=_as_float(rmse0), r2=_as_float(r_squared(pred0, y)),
                    message=f"optimiser failed: {exc}")
         return out
 
-    pred1 = predict(sol.x)
+    pred1 = predict(sol.params)
     rmse1 = rmse(pred1, y)
     if np.isfinite(rmse1) and rmse1 < rmse0 * (1 - 1e-9):
-        prm, y_init, v_init = unpack(sol.x)
-        cond = _condition_number(sol.jac)
+        prm, y_init, v_init = unpack(sol.params)
+        cond = condition_number(sol.slopes)
         out.update(prm, improved=True, rmse=_as_float(rmse1), r2=_as_float(r_squared(pred1, y)),
                    condition_number=_as_float(cond),
-                   ill_conditioned=bool((np.isfinite(cond) and cond > ILL_CONDITIONED_COND)
-                                        or sol.status == 0),
+                   ill_conditioned=bool((not math.isnan(cond) and cond > TOLD_APART) or not sol.converged),
                    message="coefficients refitted against simulated trajectory"
-                   + (f"; {NOT_CONVERGED}" if sol.status == 0 else ""))
+                   + ("" if sol.converged else f"; {sol.message}"))
         out["initial_conditions"] = {"y0": y_init, "v0": v_init} if order == 2 else {"y0": y_init}
     else:
         out.update(rmse=_as_float(rmse0), r2=_as_float(r_squared(pred0, y)),

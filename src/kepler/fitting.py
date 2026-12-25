@@ -11,15 +11,16 @@ convention ('2.0*x**0.5 + 1.0'; integer literals such as the 2 in x**2 are
 structure and stay fixed). A Float literal that is zero is refused: SymPy would
 drop it (0.0 + x is x) and with it a free constant.
 
-The fit is refine.refine_expression / refine_parametrized (scipy's
-least_squares). Standard errors come from the Jacobian at the solution, as
-scipy's curve_fit computes them: cov = s^2 (J^T J)^-1 with J the Jacobian of
-the weighted residuals and s^2 = RSS / (n - k), the reduced chi-square, unless
-absolute_sigma=True says the sigmas are absolute (then s^2 = 1). With inflate=True as well,
-s^2 = max(1, RSS / (n - k)): scatter beyond the stated errors widens the error bars (the Birge
-ratio), scatter within them never narrows them. That suits sigmas that are real error
-estimates on few points, where the reduced chi-square itself is noisy (with 5 degrees of
-freedom it falls below 0.2 one time in 30). `Fit.error_scale` is the s^2 used.
+The fit is kepler.solve's least squares, which works in the data's own units and judges what it
+found without any: `ill_conditioned` says that it is not a minimum, that the data cannot tell the
+constants apart, that they do not reach one of them, or (a law of one variable, from its own start)
+that large terms cancel. Standard errors come from the law's slopes at the solution, as scipy's
+curve_fit computes them: cov = s^2 (J^T J)^-1 with J the Jacobian of the weighted residuals and
+s^2 = RSS / (n - k), the reduced chi-square, unless absolute_sigma=True says the sigmas are absolute
+(then s^2 = 1). With inflate=True as well, s^2 = max(1, RSS / (n - k)): scatter beyond the stated
+errors widens the error bars (the Birge ratio), scatter within them never narrows them. That suits
+sigmas that are real error estimates on few points, where the reduced chi-square itself is noisy
+(with 5 degrees of freedom it falls below 0.2 one time in 30). `Fit.error_scale` is the s^2 used.
 
 Model comparison uses -2 ln L up to a constant shared by every law fitted to the same data
 (`Fit.neg2loglik`): with absolute sigmas the errors are known and it is the chi-square; otherwise
@@ -58,7 +59,6 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import numpy as np
 import sympy
 from scipy import stats
-from scipy.optimize import least_squares
 from sympy.parsing.sympy_parser import parse_expr
 
 from kepler.expression import X, expression_to_string
@@ -66,19 +66,15 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make
 from kepler.mle import Model, maximise
 from kepler.refine import (
-    NOT_CONVERGED,
-    TOLERANCES,
-    RefineResult,
     _check_space,
     _point_weights,
-    bounded,
-    clip_limit,
-    compile_numpy,
+    cancels,
+    fitted_expression,
+    gradient_fn,
     parametrize,
     r_squared,
-    refine_expression,
-    refine_parametrized,
 )
+from kepler.solve import covariance, data_size, lengths, minimise, on_scale, out_of_reach
 
 Skeleton = Union[str, sympy.Expr, Law]
 XData = Union[Sequence[float], np.ndarray, Mapping[str, Sequence[float]]]
@@ -270,68 +266,7 @@ def _resolve_law(skeleton: Skeleton) -> Optional[Law]:
 # =============================================================================
 
 
-@functools.lru_cache(maxsize=1024)
-def _derivatives(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...]) -> Tuple[sympy.Expr, ...]:
-    return tuple(sympy.diff(param_expr, s) for s in symbols)
-
-
-def _gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol]):
-    """f and df/dp as numpy functions of (columns, params), `columns` holding one array per
-    variable, all of one length m; each returns float arrays of m rows."""
-    args = (*variables, *symbols)
-    f = compile_numpy(args, param_expr)
-    g = compile_numpy(args, _derivatives(param_expr, tuple(symbols)))
-
-    def as_array(v, m: int) -> np.ndarray:
-        arr = np.asarray(v)
-        if np.iscomplexobj(arr):
-            arr = np.where(np.abs(arr.imag) < 1e-9, arr.real, np.nan)
-        return np.broadcast_to(arr.astype(np.float64), (m,)).copy()
-
-    def value(cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
-        m = len(cols[0])
-        with np.errstate(all="ignore"):
-            return as_array(f(*cols, *params), m)
-
-    def grad(cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
-        m = len(cols[0])
-        if not symbols:
-            return np.zeros((m, 0))
-        with np.errstate(all="ignore"):
-            out = np.column_stack([as_array(c, m) for c in g(*cols, *params)])
-        bad = ~np.isfinite(out)
-        if np.any(bad):
-            # A derivative such as x**b * log(x) is 0 * -inf at x = 0, though its limit is finite:
-            # where the law itself is finite, difference it numerically instead.
-            rows = np.flatnonzero(np.any(bad, axis=1))
-            sub = [c[rows] if np.ndim(c) else c for c in cols]
-            if np.all(np.isfinite(value(sub, params))):
-                for j in np.flatnonzero(np.any(bad, axis=0)):
-                    h = 1e-6 * max(abs(float(params[j])), 1e-3)
-                    up, down = list(params), list(params)
-                    up[j] += h
-                    down[j] -= h
-                    fd = (value(sub, up) - value(sub, down)) / (2.0 * h)
-                    col = out[rows, j]
-                    out[rows, j] = np.where(np.isfinite(col), col, fd)
-        return out
-
-    return value, grad
-
-
-def _covariance(jac: np.ndarray, s2: float) -> Tuple[np.ndarray, bool]:
-    """s2 (J^T J)^-1 by SVD, as curve_fit does; (inf matrix, True) when J is rank-deficient."""
-    k = jac.shape[1]
-    if k == 0:
-        return np.zeros((0, 0)), False
-    if not np.all(np.isfinite(jac)) or not math.isfinite(s2):
-        return np.full((k, k), np.inf), True
-    _, s, vt = np.linalg.svd(jac, full_matrices=False)
-    threshold = np.finfo(float).eps * max(jac.shape) * (s[0] if len(s) else 0.0)
-    if len(s) < k or np.any(s <= threshold):
-        return np.full((k, k), np.inf), True
-    cov = (vt.T / s ** 2) @ vt
-    return cov * s2, False
+_gradient_fn = gradient_fn  # its old name, which kepler.joint and kepler.design know
 
 
 def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
@@ -341,7 +276,7 @@ def _influence(g: np.ndarray, weight: np.ndarray) -> np.ndarray:
     constants of very different sizes, an amplitude of 1e-8 beside an exponent, that inverse
     drops the smaller direction, and the exponent's error with it."""
     root = np.sqrt(weight)[:, None]
-    size = np.max(np.abs(root * g), axis=0)
+    size = lengths(root * g)
     size = np.where(np.isfinite(size) & (size > 0), size, 1.0)
     return np.linalg.pinv(root * (g / size)).T * root / size
 
@@ -509,24 +444,17 @@ def fit(
         return _failed(name, formula, n, space, weighted, absolute_sigma, problem, param_expr, symbols, start,
                        variables=variables)
 
+    params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space, start,
+                                          max_nfev)
+    expression = _with_values(param_expr, symbols, params)
     if variables == ("x",) and p0 is None:
-        # One variable: Kepler's refinement, which also screens cancelling terms.
-        if law is not None:
-            res: RefineResult = refine_parametrized(param_expr, symbols, start, cols[0], y_arr, X,
-                                                    sigma=sigma, space=space, max_nfev=max_nfev)
-        else:
-            res = refine_expression(parse_skeleton(skeleton), cols[0], y_arr, sigma=sigma, space=space,
-                                    max_nfev=max_nfev)
-            formula = str(res.param_expression)
-            param_expr, symbols = res.param_expression, list(res.param_symbols)
-        params = [float(v) for v in res.parameters]
-        if param_expr is None or len(params) != len(symbols):
-            return _failed(name, formula, n, space, weighted, absolute_sigma, res.message or "fit failed")
-        expression, ill, message = res.expression, bool(res.ill_conditioned), res.message
-    else:
-        params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space,
-                                              start, max_nfev)
-        expression = _with_values(param_expr, symbols, params)
+        # A law of one variable, from its own start: written for people, and looked at for large
+        # terms that cancel (kepler.refine).
+        try:
+            expression = fitted_expression(param_expr, symbols, params)
+        except Exception:  # constants SymPy cannot put in place: the law as it stands
+            pass
+        ill = ill or cancels(expression, cols[0], y_arr)
 
     return _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y_arr,
                              weights, space, weighted, absolute_sigma, inflate, ill, message)
@@ -534,7 +462,7 @@ def fit(
 
 def _x_step(x: np.ndarray) -> np.ndarray:
     """A step in x small enough for a central difference and, for x > 0, never past zero."""
-    scale = float(np.ptp(x)) or 1.0
+    scale = float(np.ptp(x)) or float(np.max(np.abs(x))) or 1.0
     return 1e-6 * np.maximum(np.abs(x), 1e-3 * scale)
 
 
@@ -560,29 +488,23 @@ def _effective_parts(value, x, y, sigma_y, sigma_x, space):
 
 def _effective_least_squares(param_expr, symbols, x, y, sigma_y, sigma_x, space, start, max_nfev):
     """The effective-variance fit (fit's sigma_x): (constants, not converged, message, effective
-    errors on the fit scale at the solution). The Jacobian is differenced (three points), which
-    is good to about 1e-10, so the tolerances are 1e-10, not refine.TOLERANCES."""
+    errors on the fit scale at the solution). The errors change with the constants, so the slopes of
+    the residuals are taken by differences."""
     value, _ = _gradient_fn(param_expr, symbols, _variable_symbols(("x",)))
     parts = _effective_parts(value, x, y, sigma_y, sigma_x, space)
     target = np.log(y) if space == "log" else y
-    m0, s0 = parts(np.asarray(start, dtype=np.float64))
-    limit = clip_limit((m0 - target) / s0)
+    _, e0 = parts(np.asarray(start, dtype=np.float64))
 
     def residuals(p):
         m, e = parts(p)
-        return bounded((m - target) / e, limit)
+        return (m - target) / e
 
-    try:
-        sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac="3-point", method="trf",
-                            x_scale="jac", max_nfev=max_nfev, ftol=1e-10, xtol=1e-10, gtol=1e-10)
-    except Exception as exc:
-        _, e0 = parts(np.asarray(start, dtype=np.float64))
-        return [float(v) for v in start], True, f"optimiser failed: {exc}", e0
-    _, eff = parts(sol.x)
     note = "effective variance with errors in x"
-    if sol.status == 0:
-        return [float(v) for v in sol.x], True, f"{note}; {NOT_CONVERGED}", eff
-    return [float(v) for v in sol.x], False, f"{note}; {sol.message}", eff
+    try:
+        sol = minimise(residuals, start, size=data_size(target, 1.0 / e0), max_nfev=max_nfev)
+    except Exception as exc:
+        return [float(v) for v in start], True, f"{note}; optimiser failed: {exc}", e0
+    return [float(v) for v in sol.params], not sol.converged, f"{note}; {sol.message}", parts(sol.params)[1]
 
 
 def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
@@ -599,41 +521,16 @@ def effective_sigma(fit_result: "Fit", x, sigma, sigma_x) -> np.ndarray:
     return parts(list(fit_result.params))[1]
 
 
-def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev,
-                   tolerances=TOLERANCES):
-    """Weighted least squares for any number of variables: (constants, ill-conditioned, message)."""
+def _least_squares(param_expr, symbols, variables, cols, y, weights, space, start, max_nfev):
+    """Weighted least squares for any number of variables: (constants, not converged, message)."""
     value, grad = _gradient_fn(param_expr, symbols, _variable_symbols(variables))
     target = np.log(y) if space == "log" else y
-
-    def model(p):
-        f = value(cols, p)
-        if space == "log":
-            with np.errstate(all="ignore"):
-                f = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan)
-        return f
-
-    with np.errstate(all="ignore"):
-        limit = clip_limit((model(np.asarray(start, dtype=np.float64)) - target) * weights)
-
-    def residuals(p):
-        return bounded((model(p) - target) * weights, limit)
-
-    def jacobian(p):
-        jac = grad(cols, p)
-        if space == "log":
-            with np.errstate(all="ignore"):
-                jac = jac / value(cols, p)[:, None]
-        jac = jac * weights[:, None]
-        return np.where(np.isfinite(jac), jac, 0.0)
-
+    residuals, slopes = on_scale(lambda p: value(cols, p), lambda p: grad(cols, p), target, weights, space)
     try:
-        sol = least_squares(residuals, np.asarray(start, dtype=np.float64), jac=jacobian, method="trf",
-                            x_scale="jac", max_nfev=max_nfev, **tolerances)
-    except Exception as exc:  # scipy raises on a non-finite start
+        sol = minimise(residuals, start, slopes, size=data_size(target, weights), max_nfev=max_nfev)
+    except Exception as exc:  # scipy raises on a start that is not finite
         return [float(v) for v in start], True, f"optimiser failed: {exc}"
-    if sol.status == 0:  # the evaluation limit, not a converged fit
-        return [float(v) for v in sol.x], True, f"{sol.message} ({NOT_CONVERGED})"
-    return [float(v) for v in sol.x], False, str(sol.message)
+    return [float(v) for v in sol.params], not sol.converged, sol.message
 
 
 def _gaussian_summary(name, formula, expression, param_expr, symbols, params, variables, cols, y, weights,
@@ -658,17 +555,15 @@ def _gaussian_summary(name, formula, expression, param_expr, symbols, params, va
     r2_fit = 1.0 - rss / ss_tot if ss_tot > 1e-300 else (1.0 if rss <= 1e-300 else 0.0)
 
     k = len(params)
-    jac = grad(cols, params)
-    if space == "log":
-        jac = jac / f[:, None]
-    jac = jac * weights[:, None]
+    _, slopes = on_scale(lambda p: value(cols, p), lambda p: grad(cols, p), target, weights, space)
     dof = n - k
     if weighted and absolute_sigma:
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = _covariance(jac, s2)
+    cov, singular = covariance(slopes(params), s2)
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
+    singular = singular or out_of_reach(slopes, params, stderr)
     # Known errors: -2 ln L is the chi-square. Unknown error size, profiled out: n ln(RSS / n).
     known = weighted and absolute_sigma
     neg2 = rss if known else float(n * math.log(max(rss, 1e-300) / n))

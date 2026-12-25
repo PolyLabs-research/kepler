@@ -142,9 +142,11 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import (Fit, Skeleton, _covariance, _influence, _least_squares, _on_link, _with_values, fit,
-                            information, predict_covariance)
-from kepler.refine import BETTERING, ILL_CONDITIONED_RATIO, cancellation_ratio
+from kepler.fitting import (Fit, Skeleton, _influence, _least_squares, _on_link, _with_values, fit, information,
+                            predict_covariance)
+from kepler.refine import cancels
+from kepler.solve import covariance as _covariance
+from kepler.solve import out_of_reach
 
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
@@ -681,12 +683,17 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screen
         weights = 1.0 / np.sqrt(per)
     if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
         params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
-                                        runs.y, weights, runs.space, result.params, max_nfev, BETTERING)
+                                        runs.y, weights, runs.space, result.params, max_nfev)
+
+        def slopes(p):
+            return _on_link(dataclasses.replace(result, params=tuple(p)), [runs.x])[2] * weights[:, None]
+
+        cov, singular = _covariance(slopes(params), 1.0)
+        singular = singular or out_of_reach(slopes, params, np.sqrt(np.diag(cov)))
+        law = _with_values(result.param_expression, result.param_symbols, params)
+        cancel = screened and cancels(law, runs.x, runs.y)
         f = dataclasses.replace(result, params=tuple(params))
-        _, singular = _covariance(_on_link(f, [runs.x])[2] * weights[:, None], 1.0)
-        law = _with_values(f.param_expression, f.param_symbols, params)
-        cancels = screened and cancellation_ratio(law, runs.x, runs.y) > ILL_CONDITIONED_RATIO
-        tried.append((f.params, squares(f), not (ill or singular or cancels)))
+        tried.append((f.params, squares(f), not (ill or singular or cancel)))
     return tried
 
 

@@ -28,12 +28,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy import stats
-from scipy.optimize import least_squares
 
 from kepler.fitting import (
     Fit,
     _columns,
-    _covariance,
     _gradient_fn,
     _jsonable,
     _variable_symbols,
@@ -45,7 +43,8 @@ from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.mle import Model, maximise
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import BETTERING, NOT_CONVERGED, TOLERANCES, _check_space, _point_weights, bounded, clip_limit
+from kepler.refine import _check_space, _point_weights
+from kepler.solve import covariance, data_size, minimise, on_scale, out_of_reach
 
 
 @dataclass(eq=False)
@@ -287,8 +286,7 @@ def fit_groups(
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
     if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev,
-                         TOLERANCES if p0 is None else BETTERING)
+        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev)
     lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
     return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev)
 
@@ -303,38 +301,16 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, tolerances) -> GroupFit:
+def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
     weighted = sigma is not None
     target = np.log(y) if space == "log" else y
-
-    def on_space(theta):
-        f = mu(theta)
-        if space == "log":
-            with np.errstate(all="ignore"):
-                f = np.where(f > 0, np.log(np.where(f > 0, f, 1.0)), np.nan)
-        return f
-
-    with np.errstate(all="ignore"):
-        limit = clip_limit((on_space(np.asarray(start, dtype=np.float64)) - target) * weights)
-
-    def residuals(theta):
-        return bounded((on_space(theta) - target) * weights, limit)
-
-    def jacobian(theta):
-        j = jac(theta)
-        if space == "log":
-            with np.errstate(all="ignore"):
-                j = j / mu(theta)[:, None]
-        j = j * weights[:, None]
-        return np.where(np.isfinite(j), j, 0.0)
-
-    sol = least_squares(residuals, start, jac=jacobian, method="trf", x_scale="jac", max_nfev=max_nfev,
-                        **tolerances)
-    theta = sol.x
-    resid = (on_space(theta) - target) * weights
+    residuals, slopes = on_scale(mu, jac, target, weights, space)
+    sol = minimise(residuals, start, slopes, size=data_size(target, weights), max_nfev=max_nfev)
+    theta = sol.params
+    resid = residuals(theta)
     if not np.all(np.isfinite(resid)):
         return _failed(common, theta, "the fitted law is not finite at every row", "gaussian", space, True,
                        sigma, absolute_sigma)
@@ -346,16 +322,16 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = rss / dof if dof > 0 else math.inf
-    cov, singular = _covariance(jacobian(theta), s2)
+    cov, singular = covariance(slopes(theta), s2)
+    stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
+    singular = singular or out_of_reach(slopes, theta, stderr)
     neg2 = rss if known else float(n * math.log(max(rss, 1e-300) / n))
     bic, aicc = information(neg2, n, k)
-    return GroupFit(**common, params=tuple(float(v) for v in theta),
-                    stderr=tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov)),
+    return GroupFit(**common, params=tuple(float(v) for v in theta), stderr=stderr,
                     covariance=cov, n_obs=n, rss=rss, neg2loglik=neg2, bic=bic, aicc=aicc, likelihood="gaussian",
                     space=space, weighted=weighted, absolute_sigma=absolute_sigma, error_scale=float(s2),
-                    ill_conditioned=bool(singular or sol.status == 0), success=True,
-                    message=str(sol.message) + ("; constants not identifiable from these data" if singular else "")
-                    + (f"; {NOT_CONVERGED}" if sol.status == 0 else ""),
+                    ill_conditioned=bool(singular or not sol.converged), success=True,
+                    message=sol.message + ("; constants not identifiable from these data" if singular else ""),
                     inflate=bool(inflate and known))
 
 
