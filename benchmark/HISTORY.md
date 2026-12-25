@@ -702,7 +702,7 @@ together 94.4% to 96.5% of the time. Against the means: with one run in twenty g
 median rejects the wrong law more often (89% against 82% at 100 runs); with normal scatter less
 often (29% against 68%). The run was made from a second checkout of the marks' commit.
 
-## Where a law is scored when the scatter varies: two looks, 2026-12-24 and 25
+## Where a law is scored when the scatter varies: two looks and a registered run, 2026-12-24 and 25: PASSED
 
 Found from research-loop on 2026-12-24. An early version of its `lab go`, which scored laws as
 Kepler did, was asked about a straight line whose runs all have the same error (3x plus noise of 1,
@@ -744,7 +744,7 @@ on 583 more by a reviewer. (The mend of the errors, below, moves those in their 
 more where a law's constants are barely determined.) So the registered runs above on held-out tests,
 intervals and ties still say what they said. What can move is what BIC chooses: the pattern named by
 `compare_sharing_runs(..., scatter="varying")`, and with it a verdict that rests on BIC, so
-`groups.py` is to be run again (salt 55, against its own marks).
+`groups.py` was run again (below).
 
 A law that owes its score to terms that cancel, or to a fit that did not converge, is refused like
 any other such law: that is, when no sound constants score within a point of it. In 1,440 fits of
@@ -806,6 +806,38 @@ its best (the second look; the first says the same):
   are taken: up to 23% (32% before) with most runs in the middle where the scatter is least.
 
 The marks for a registered run were written after the second look (`marks.toml` [scoring]).
+
+**Registered run: PASSED** (salt 72, 1000 questions per cell, Kepler b3f5632 with a clean tree,
+`results/scoring-registered.md`), against `marks.toml` [scoring]:
+
+| Check | Value | Mark | |
+| --- | --- | --- | --- |
+| ruled_out_cell_max | 0.0150 | <= 0.03 | pass |
+| ruled_out_mean | 0.0029 | <= 0.006 | pass |
+| by_wrong_cell_max | 0.0030 | <= 0.02 | pass |
+| by_wrong_mean | 0.0004 | <= 0.003 | pass |
+| wrong_out_mean | 0.7537 | >= 0.70 | pass |
+| wrong_out_line_15 | 0.8180 | >= 0.72 | pass |
+| bent_15_found | 0.3950 | >= 0.28 | pass |
+| reported_line_min | 0.1563 | >= 0.12 | pass |
+| reported_medians_min | 0.1315 | >= 0.07 | pass |
+| reported_groups_min | 0.2425 | >= 0.15 | pass |
+| others_ruled_out_more | 0.0100 | <= 0.03 | pass |
+| newly_refused_max | 0.0000 | <= 0.005 | pass |
+
+A true law was ten BIC points behind one that contains it in 0.29% of questions, averaged over the 38
+cells where the scatter is a power of the mean, and in 1.5% at worst (a constant, 3 runs a setting);
+at the reported constants in 6.0%, and in 26.9% at worst (three groups, most runs at the noisy end).
+By a wrong law of its own size it was ruled out in 0.04% (0.9% before). It ruled that wrong law out in
+75% (81% before), and a law with one constant more was found, where it was the true one, in 40% of
+questions with 15% scatter and 5 runs (64% before).
+
+**Grouped comparisons again: PASSED** (`groups.py --methods varying,anchored`, salt 55, 1000 questions
+per cell, Kepler b3f5632, `results/groups-scored-registered.md`), against the marks of 2026-11-30
+(`marks.toml` [groups_anchored]), all eight, with figures close to those of that run (salt 54): the
+verdict names the true pattern in 94.3% of questions (94.0% then), is undecided in 0.5% at worst
+(0.5%), and claims a difference that is not there in 1.8% at worst (1.7%). Where the exponents differ it
+says so with 10 runs in 86.5% (86.2%).
 
 ### Faults found on the way
 

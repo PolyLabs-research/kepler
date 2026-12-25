@@ -45,7 +45,7 @@ per cell on one core.
 
 ## What it has shown so far
 
-See `HISTORY.md` for every run. In short, on 2026-11-28:
+See `HISTORY.md` for every run. In short, on 2026-11-28 and since:
 
 - The way lattice-lab and research-loop made error bars from a few runs (each setting's own
   scatter, by the median absolute deviation, taken as exact) makes a true law fail its
@@ -93,6 +93,13 @@ See `HISTORY.md` for every run. In short, on 2026-11-28:
   median's own error taken as known a true law failed its held-out test at the 1% level up to
   2.2% of the time, worst with many runs, since that error is noisy (22% at 100 runs). Pooled
   over the settings, 0% to 0.8% from 10 runs up, intervals 94% to 97% (a registered run).
+- A law was scored at its reported constants, which are not its best where the scatter differs a lot
+  between settings (`varying=True`, medians, grouped fits with a varying scatter). A true law was then
+  ten BIC points behind the same law with one constant more in up to 19% of questions for a straight
+  line with the same error everywhere, in log space, 13% by medians and 27% with three groups.
+  Scored where each law does best: 0.3% on average over 38 situations and 1.5% at worst (a registered
+  run). The price is that ten points are harder to come by: a wrong law of the same size is ruled out
+  in 75% of questions and not 81%, most of the difference having been overconfidence.
 - NIST's certified problems found three faults in Kepler's fitting, now fixed: tolerances too
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the
