@@ -102,7 +102,9 @@ kepler.heldout_test(f, new)                           # its p by simulating the 
 ```
 
 The law's constants are the same as without it; their errors, the law's BIC and the tests use
-each setting's own variance. The benchmark measured it (a registered run): where the scatter
+each setting's own variance. The BIC is taken at the constants that do best by those variances,
+not at the reported ones, because laws are to be compared each at its best
+(`f.dispersion_design["best"]`). The benchmark measured it (a registered run): where the scatter
 grows toward the new settings, the pooled way made a true law fail its held-out test at the 1%
 level 43% to 78% of the time, and where it shrinks toward them next to never, with intervals
 that held the truth as little as 85% of the time; with `varying=True`, 0.6% to 1.8% in every

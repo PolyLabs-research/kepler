@@ -303,3 +303,34 @@ median_coverage_min = 0.93
 # (normal scatter, where the mean sees more: the look 32% against 67% at 100 runs) is reported,
 # not marked.
 median_far_runs_power_at_100_min = 0.80
+
+[scoring]
+# benchmark/scoring.py, registered run: salt 72 (no run has used it), 1000 questions per cell, the
+# 50 cells of the look (salt 71, 200 questions per cell, results/scoring-look.md). Written
+# 2026-12-24 after that look and before the registered run. "best" is the score as Kepler takes it
+# at the commit of these marks (a law's sum of squares by each setting's own variance, at the
+# constants that make it least), "reported" the same at the constants the fit reports, as until then.
+#
+# At its best, over the 38 cells where the scatter is a power of the mean: a true law is ten BIC
+# points behind one that contains it at most 2.5% of the time in every cell (the look's worst: 2.0%,
+# 4 of 200, with 3 runs a setting, where the variances themselves are poorly known) and at most 0.6%
+# on average (the look: 0.29%); behind a wrong law of its own size at most 2% in every cell (the
+# look's worst: 1.0%) and at most 0.3% on average (the look: 0.10%).
+ruled_out_cell_max = 0.025
+ruled_out_mean = 0.006
+by_wrong_cell_max = 0.02
+by_wrong_mean = 0.003
+# The fault: at the reported constants a straight line with the same error everywhere, in log space,
+# is ruled out by the law that contains it at least 12% of the time (the look: 20%), its medians at
+# least 7% (the look: 12%) and three groups of such lines at least 15% (the look: 26%), each averaged
+# over its cells but the one with most runs at the quiet end.
+reported_line_min = 0.12
+reported_medians_min = 0.07
+reported_groups_min = 0.15
+# Where no power of the mean describes the scatter the score is made of wrong variances either way,
+# and the change should not make it worse: in no such cell is a true law ruled out more often than
+# before by over 3 points (the look: 1.5 points at most).
+others_ruled_out_more = 0.03
+# A true law is refused as ill-conditioned that was not before at most 0.5% of the time in every one
+# of the 50 cells (the look: never).
+newly_refused_max = 0.005
