@@ -444,7 +444,7 @@ def tally_heldout_statistic(kind: str, centre, cov_link, new: Tallies, dispersio
     if not test.tested or simulations <= 0:
         return test
     if growing:
-        p = _bootstrap_p(new, centre, mu, wide, parts, test.d2, design, phi_c, psi_c, simulations)
+        p = _bootstrap_p(new, centre, mu, wide, expect, parts, test.d2, design, phi_c, psi_c, simulations)
     else:
         p = _simulated_p(new, centre, cov_link, mu, wide, cov + np.diag(own), test.d2, phi, dof,
                          simulations, design)
@@ -514,7 +514,7 @@ MOST = 1e12  # no simulated run counts more than about this
 PIVOT_LIMIT = 20.0  # a simulated world's dispersion is within this factor of the estimate
 
 
-def _bootstrap_p(new: Tallies, centre, mu, wide, parts, d2, design, phi_c, psi_c, simulations) -> float:
+def _bootstrap_p(new: Tallies, centre, mu, wide, expect, parts, d2, design, phi_c, psi_c, simulations) -> float:
     """The chance of a d^2 at least this large if the law is right, for counts whose dispersion
     may grow, by simulating the whole procedure.
 
@@ -535,7 +535,11 @@ def _bootstrap_p(new: Tallies, centre, mu, wide, parts, d2, design, phi_c, psi_c
     is computed. (What the data only bound, for a law at its limit, is drawn for each prediction
     alone.) Fitting the law again matters: counts that scatter far more than a Poisson's
     are skewed, and runs that happen to lie low give both low predictions and a low
-    dispersion, which a prediction error drawn on its own would miss."""
+    dispersion, which a prediction error drawn on its own would miss.
+
+    Where next to nothing is expected, give or take far more (`wide`), it is the other way round:
+    the prediction stays and the world's rate is drawn about it. In a world of nothing no run
+    counts anything, and one count in five runs would refute a law that allows for it."""
     from kepler.runs import without_the_open
 
     rng = _seed(new)
@@ -558,20 +562,22 @@ def _bootstrap_p(new: Tallies, centre, mu, wide, parts, d2, design, phi_c, psi_c
     phi_1, psi_1 = _dispersion_fit(d, m, nu)
     seen = np.maximum(phi_1[:, None] + psi_1[:, None] * means_all, FLOOR)
     world = estimate * np.clip(estimate / seen, 1.0 / PIVOT_LIMIT, PIVOT_LIMIT)
+    if np.any(wide):
+        off = rng.standard_normal((simulations, columns)) * np.sqrt(world[:, :k] @ parts ** 2 + beyond)
+        rates_all = np.concatenate([rates_all[:, :k], np.where(wide, _moved(new.kind, centre, off, wide), mu)], axis=1)
     # each world: runs, and the analysis again
     d, m, nu, props = _simulated_runs(rng, simulations, runs_all, each_all, rates_all, world)
     departures = (props[:, :k] * size_f - expected) / np.sqrt(np.maximum(expected, 1e-300))
     by = departures @ parts
     if np.any(beyond):
         by = by + rng.standard_normal(by.shape) * np.sqrt(beyond)
-    mu_s = _moved(new.kind, centre, by, wide)  # each world's predictions
+    mu_s = np.where(wide, mu, _moved(new.kind, centre, by, wide))  # each world's predictions
     phi_f, psi_f = _dispersion_fit(d[:, :k], m[:, :k], nu[:, :k])
     phi_a, psi_a = _dispersion_fit(d, m, nu)
     again_f = np.maximum(phi_f[:, None] + psi_f[:, None] * m[:, :k], FLOOR)  # at the simulated means
-    slope = np.where(wide, mu, mu_s)
     total = np.einsum("sk,kj,kl->sjl", again_f, parts, parts) + np.diag(beyond)
-    total = total * slope[:, :, None] * slope[:, None, :]
-    own = np.maximum(phi_a[:, None] + psi_a[:, None] * mu_s * each_n, FLOOR) * mu_s / new.size
+    total = total * mu_s[:, :, None] * mu_s[:, None, :]
+    own = np.maximum(phi_a[:, None] + psi_a[:, None] * mu_s * each_n, FLOOR) * np.where(wide, expect, mu_s) / new.size
     total[:, np.arange(columns), np.arange(columns)] += own
     d2_sim = _distance(props[:, k:] - mu_s, total)
     d2_sim = np.where(np.isfinite(d2_sim), d2_sim, np.inf)

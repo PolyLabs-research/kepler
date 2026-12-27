@@ -439,6 +439,20 @@ def test_one_failure_where_there_can_be_none():
         assert heldout_test(f, new, simulations=1000).p == pytest.approx(p, abs=0.002)
 
 
+def test_one_count_beside_a_jump_is_rare_and_five_a_run_are_the_end():
+    """From nothing to eight a run between 4 and 5: at 3.5 next to nothing is expected, give or take 0.02 a run, or 0.2
+    where the runs scatter more. The test for a scatter that may grow drew its worlds with nothing at all there, and
+    one count in five runs came in none of 4,000."""
+    x = np.repeat(np.arange(1.0, 9.0), 5)
+    for top, least in (([7, 9, 8, 10, 6], 0.002), ([2, 14, 8, 13, 3], 0.04)):
+        seen = np.concatenate([[0] * 5 if v < 4.5 else top for v in np.arange(1.0, 9.0)])
+        for growing in (True, False):
+            f = fit_tally("logistic", tally(x, seen, "counts"), growing=growing)
+            none, one, many = (heldout_test(f, tally([3.5] * 5, new, "counts")).p
+                               for new in ([0] * 5, [0, 1, 0, 0, 0], [4, 5, 6, 4, 5]))
+            assert none > 0.5 and one > least and many < 0.002, (top, growing, none, one, many)
+
+
 def test_a_law_of_two_variables_that_ran_off_is_refused():
     """Its threshold moves with the size by 5e37 L^-44: nothing at any size that was measured."""
     rng = np.random.default_rng([109, 13])
