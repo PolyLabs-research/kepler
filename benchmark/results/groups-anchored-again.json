@@ -1,0 +1,798 @@
+{
+ "salt": 57,
+ "replicates": 1000,
+ "cells": [
+  {
+   "situation": "shared exponent",
+   "runs": 3,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.007,
+    "tie_reject_5": 0.046,
+    "all_reject_1": 0.917,
+    "chosen": {
+     "a": 0.342,
+     "a+b": 0.036,
+     "b": 0.617,
+     "nothing": 0.005
+    },
+    "verdict": {
+     "right": 0.015,
+     "undecided": 0.895,
+     "hidden": 0.083,
+     "false": 0.007
+    },
+    "coverage": 0.972,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.007,
+    "tie_reject_5": 0.046,
+    "all_reject_1": 0.917,
+    "chosen": {
+     "a": 0.002,
+     "a+b": 0.04,
+     "b": 0.951,
+     "nothing": 0.007
+    },
+    "verdict": {
+     "right": 0.91,
+     "undecided": 0.0,
+     "hidden": 0.083,
+     "false": 0.007
+    },
+    "coverage": 0.972,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "shared exponent",
+   "runs": 5,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.013,
+    "tie_reject_5": 0.057,
+    "all_reject_1": 0.996,
+    "chosen": {
+     "a": 0.31,
+     "a+b": 0.001,
+     "b": 0.682,
+     "nothing": 0.007
+    },
+    "verdict": {
+     "right": 0.043,
+     "undecided": 0.94,
+     "hidden": 0.004,
+     "false": 0.013
+    },
+    "coverage": 0.951,
+    "held_reject_1": 0.016,
+    "held_reject_5": 0.053,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.013,
+    "tie_reject_5": 0.057,
+    "all_reject_1": 0.996,
+    "chosen": {
+     "a+b": 0.001,
+     "b": 0.989,
+     "nothing": 0.01
+    },
+    "verdict": {
+     "right": 0.983,
+     "undecided": 0.0,
+     "hidden": 0.004,
+     "false": 0.013
+    },
+    "coverage": 0.951,
+    "held_reject_1": 0.016,
+    "held_reject_5": 0.053,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "shared exponent",
+   "runs": 10,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.011,
+    "tie_reject_5": 0.055,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "a": 0.237,
+     "b": 0.76,
+     "nothing": 0.003
+    },
+    "verdict": {
+     "right": 0.081,
+     "undecided": 0.908,
+     "hidden": 0.0,
+     "false": 0.011
+    },
+    "coverage": 0.955,
+    "held_reject_1": 0.015,
+    "held_reject_5": 0.071,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.011,
+    "tie_reject_5": 0.055,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.996,
+     "nothing": 0.004
+    },
+    "verdict": {
+     "right": 0.989,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.011
+    },
+    "coverage": 0.955,
+    "held_reject_1": 0.015,
+    "held_reject_5": 0.071,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "all shared",
+   "runs": 3,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "a+b",
+   "varying": {
+    "tie_reject_1": 0.01,
+    "tie_reject_5": 0.04,
+    "all_reject_1": 0.008,
+    "chosen": {
+     "a": 0.012,
+     "a+b": 0.971,
+     "b": 0.01,
+     "nothing": 0.007
+    },
+    "verdict": {
+     "right": 0.992,
+     "undecided": 0.003,
+     "hidden": 0.0,
+     "false": 0.005
+    },
+    "coverage": 0.956,
+    "held_reject_1": 0.006,
+    "held_reject_5": 0.046,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.01,
+    "tie_reject_5": 0.04,
+    "all_reject_1": 0.008,
+    "chosen": {
+     "a": 0.013,
+     "a+b": 0.969,
+     "b": 0.018
+    },
+    "verdict": {
+     "right": 0.992,
+     "undecided": 0.001,
+     "hidden": 0.0,
+     "false": 0.007
+    },
+    "coverage": 0.956,
+    "held_reject_1": 0.006,
+    "held_reject_5": 0.046,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "all shared",
+   "runs": 5,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "a+b",
+   "varying": {
+    "tie_reject_1": 0.003,
+    "tie_reject_5": 0.038,
+    "all_reject_1": 0.006,
+    "chosen": {
+     "a": 0.002,
+     "a+b": 0.991,
+     "b": 0.006,
+     "nothing": 0.001
+    },
+    "verdict": {
+     "right": 0.994,
+     "undecided": 0.004,
+     "hidden": 0.0,
+     "false": 0.002
+    },
+    "coverage": 0.951,
+    "held_reject_1": 0.016,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.003,
+    "tie_reject_5": 0.038,
+    "all_reject_1": 0.006,
+    "chosen": {
+     "a": 0.007,
+     "a+b": 0.988,
+     "b": 0.005
+    },
+    "verdict": {
+     "right": 0.994,
+     "undecided": 0.003,
+     "hidden": 0.0,
+     "false": 0.003
+    },
+    "coverage": 0.951,
+    "held_reject_1": 0.016,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "all shared",
+   "runs": 10,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "a+b",
+   "varying": {
+    "tie_reject_1": 0.012,
+    "tie_reject_5": 0.067,
+    "all_reject_1": 0.017,
+    "chosen": {
+     "a": 0.004,
+     "a+b": 0.991,
+     "b": 0.002,
+     "nothing": 0.003
+    },
+    "verdict": {
+     "right": 0.983,
+     "undecided": 0.008,
+     "hidden": 0.0,
+     "false": 0.009
+    },
+    "coverage": 0.949,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.041,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.012,
+    "tie_reject_5": 0.067,
+    "all_reject_1": 0.017,
+    "chosen": {
+     "a": 0.009,
+     "a+b": 0.988,
+     "b": 0.003
+    },
+    "verdict": {
+     "right": 0.983,
+     "undecided": 0.005,
+     "hidden": 0.0,
+     "false": 0.012
+    },
+    "coverage": 0.949,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.041,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "groups scatter differently",
+   "runs": 3,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.006,
+    "tie_reject_5": 0.044,
+    "all_reject_1": 0.611,
+    "chosen": {
+     "a": 0.322,
+     "a+b": 0.14,
+     "b": 0.53,
+     "nothing": 0.008
+    },
+    "verdict": {
+     "right": 0.014,
+     "undecided": 0.59,
+     "hidden": 0.389,
+     "false": 0.007
+    },
+    "coverage": 0.972,
+    "held_reject_1": 0.009,
+    "held_reject_5": 0.053,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.006,
+    "tie_reject_5": 0.044,
+    "all_reject_1": 0.611,
+    "chosen": {
+     "a": 0.001,
+     "a+b": 0.148,
+     "b": 0.838,
+     "nothing": 0.013
+    },
+    "verdict": {
+     "right": 0.601,
+     "undecided": 0.004,
+     "hidden": 0.389,
+     "false": 0.006
+    },
+    "coverage": 0.972,
+    "held_reject_1": 0.009,
+    "held_reject_5": 0.053,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "groups scatter differently",
+   "runs": 5,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.012,
+    "tie_reject_5": 0.054,
+    "all_reject_1": 0.915,
+    "chosen": {
+     "a": 0.32,
+     "a+b": 0.016,
+     "b": 0.656,
+     "nothing": 0.008
+    },
+    "verdict": {
+     "right": 0.021,
+     "undecided": 0.882,
+     "hidden": 0.085,
+     "false": 0.012
+    },
+    "coverage": 0.955,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.012,
+    "tie_reject_5": 0.054,
+    "all_reject_1": 0.915,
+    "chosen": {
+     "a": 0.001,
+     "a+b": 0.018,
+     "b": 0.971,
+     "nothing": 0.01
+    },
+    "verdict": {
+     "right": 0.903,
+     "undecided": 0.0,
+     "hidden": 0.085,
+     "false": 0.012
+    },
+    "coverage": 0.955,
+    "held_reject_1": 0.012,
+    "held_reject_5": 0.055,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "groups scatter differently",
+   "runs": 10,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.013,
+    "tie_reject_5": 0.047,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "a": 0.258,
+     "b": 0.737,
+     "nothing": 0.005
+    },
+    "verdict": {
+     "right": 0.051,
+     "undecided": 0.935,
+     "hidden": 0.0,
+     "false": 0.014
+    },
+    "coverage": 0.961,
+    "held_reject_1": 0.007,
+    "held_reject_5": 0.038,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.013,
+    "tie_reject_5": 0.047,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.994,
+     "nothing": 0.006
+    },
+    "verdict": {
+     "right": 0.987,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.013
+    },
+    "coverage": 0.961,
+    "held_reject_1": 0.007,
+    "held_reject_5": 0.038,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "scatter follows the mean",
+   "runs": 3,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.015,
+    "tie_reject_5": 0.052,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.984,
+     "nothing": 0.016
+    },
+    "verdict": {
+     "right": 0.985,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.015
+    },
+    "coverage": 0.954,
+    "held_reject_1": 0.004,
+    "held_reject_5": 0.037,
+    "tested": 1000,
+    "held": 1000
+   },
+   "anchored": {
+    "tie_reject_1": 0.015,
+    "tie_reject_5": 0.052,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.984,
+     "nothing": 0.016
+    },
+    "verdict": {
+     "right": 0.985,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.015
+    },
+    "coverage": 0.954,
+    "held_reject_1": 0.004,
+    "held_reject_5": 0.037,
+    "tested": 1000,
+    "held": 1000
+   }
+  },
+  {
+   "situation": "scatter follows the mean",
+   "runs": 5,
+   "replicates": 1000,
+   "skipped": 1,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.007007007007007007,
+    "tie_reject_5": 0.056056056056056056,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 1.0
+    },
+    "verdict": {
+     "right": 0.992992992992993,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.007007007007007007
+    },
+    "coverage": 0.94994994994995,
+    "held_reject_1": 0.009009009009009009,
+    "held_reject_5": 0.055055055055055056,
+    "tested": 999,
+    "held": 999
+   },
+   "anchored": {
+    "tie_reject_1": 0.007007007007007007,
+    "tie_reject_5": 0.056056056056056056,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 1.0
+    },
+    "verdict": {
+     "right": 0.992992992992993,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.007007007007007007
+    },
+    "coverage": 0.94994994994995,
+    "held_reject_1": 0.009009009009009009,
+    "held_reject_5": 0.055055055055055056,
+    "tested": 999,
+    "held": 999
+   }
+  },
+  {
+   "situation": "scatter follows the mean",
+   "runs": 10,
+   "replicates": 1000,
+   "skipped": 2,
+   "truth": "b",
+   "varying": {
+    "tie_reject_1": 0.013026052104208416,
+    "tie_reject_5": 0.04008016032064128,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.9979959919839679,
+     "nothing": 0.002004008016032064
+    },
+    "verdict": {
+     "right": 0.9869739478957916,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.013026052104208416
+    },
+    "coverage": 0.9498997995991983,
+    "held_reject_1": 0.011022044088176353,
+    "held_reject_5": 0.047094188376753505,
+    "tested": 998,
+    "held": 998
+   },
+   "anchored": {
+    "tie_reject_1": 0.013026052104208416,
+    "tie_reject_5": 0.04008016032064128,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.9979959919839679,
+     "nothing": 0.002004008016032064
+    },
+    "verdict": {
+     "right": 0.9869739478957916,
+     "undecided": 0.0,
+     "hidden": 0.0,
+     "false": 0.013026052104208416
+    },
+    "coverage": 0.9498997995991983,
+    "held_reject_1": 0.011022044088176353,
+    "held_reject_5": 0.047094188376753505,
+    "tested": 998,
+    "held": 998
+   }
+  },
+  {
+   "situation": "exponent differs",
+   "runs": 3,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "nothing",
+   "varying": {
+    "tie_reject_1": 0.212,
+    "tie_reject_5": 0.464,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "a": 0.644,
+     "b": 0.341,
+     "nothing": 0.015
+    },
+    "verdict": {
+     "right": 0.019,
+     "undecided": 0.668,
+     "hidden": 0.313,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   },
+   "anchored": {
+    "tie_reject_1": 0.212,
+    "tie_reject_5": 0.464,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.789,
+     "nothing": 0.211
+    },
+    "verdict": {
+     "right": 0.212,
+     "undecided": 0.0,
+     "hidden": 0.788,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   }
+  },
+  {
+   "situation": "exponent differs",
+   "runs": 5,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "nothing",
+   "varying": {
+    "tie_reject_1": 0.478,
+    "tie_reject_5": 0.721,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "a": 0.665,
+     "b": 0.293,
+     "nothing": 0.042
+    },
+    "verdict": {
+     "right": 0.069,
+     "undecided": 0.411,
+     "hidden": 0.52,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   },
+   "anchored": {
+    "tie_reject_1": 0.478,
+    "tie_reject_5": 0.721,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.63,
+     "nothing": 0.37
+    },
+    "verdict": {
+     "right": 0.478,
+     "undecided": 0.0,
+     "hidden": 0.522,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   }
+  },
+  {
+   "situation": "exponent differs",
+   "runs": 10,
+   "replicates": 1000,
+   "skipped": 0,
+   "truth": "nothing",
+   "varying": {
+    "tie_reject_1": 0.864,
+    "tie_reject_5": 0.952,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "a": 0.667,
+     "b": 0.157,
+     "nothing": 0.176
+    },
+    "verdict": {
+     "right": 0.31,
+     "undecided": 0.026,
+     "hidden": 0.664,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   },
+   "anchored": {
+    "tie_reject_1": 0.864,
+    "tie_reject_5": 0.952,
+    "all_reject_1": 1.0,
+    "chosen": {
+     "b": 0.228,
+     "nothing": 0.772
+    },
+    "verdict": {
+     "right": 0.864,
+     "undecided": 0.0,
+     "hidden": 0.136,
+     "false": 0.0
+    },
+    "coverage": null,
+    "held_reject_1": null,
+    "held_reject_5": null,
+    "tested": 1000,
+    "held": 0
+   }
+  }
+ ],
+ "code": {
+  "commit": "b529e36b17d5f7e7f92d10872011c91af757bc56",
+  "dirty": false
+ },
+ "python": "3.12.3",
+ "seconds": 3658.2303404808044,
+ "judged": {
+  "passed": true,
+  "checks": {
+   "false_verdict_cell_max": {
+    "value": 0.015,
+    "op": "<=",
+    "mark": 0.03,
+    "passed": true
+   },
+   "undecided_cell_max": {
+    "value": 0.005,
+    "op": "<=",
+    "mark": 0.02,
+    "passed": true
+   },
+   "right_mean": {
+    "value": 0.9422472450740652,
+    "op": ">=",
+    "mark": 0.85,
+    "passed": true
+   },
+   "right_with_5_or_more_runs_min": {
+    "value": 0.903,
+    "op": ">=",
+    "mark": 0.8,
+    "passed": true
+   },
+   "gain_over_unanchored": {
+    "value": 0.858,
+    "op": ">=",
+    "mark": 0.5,
+    "passed": true
+   },
+   "tie_reject_1_cell_max": {
+    "value": 0.015,
+    "op": "<=",
+    "mark": 0.025,
+    "passed": true
+   },
+   "all_ties_reject_1_max": {
+    "value": 0.017,
+    "op": "<=",
+    "mark": 0.025,
+    "passed": true
+   },
+   "right_where_exponents_differ_at_10_runs": {
+    "value": 0.864,
+    "op": ">=",
+    "mark": 0.7,
+    "passed": true
+   }
+  }
+ },
+ "marks": "groups_anchored"
+}

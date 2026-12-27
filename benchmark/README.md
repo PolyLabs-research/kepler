@@ -108,3 +108,10 @@ See `HISTORY.md` for every run. In short, on 2026-11-28 and since:
   loose for flat valleys, residuals clipped at an absolute 10^6, and the optimiser's status
   never checked, so that fits which had not converged were reported as answers. Fixing the
   last exposed a fourth: a guess helper that threw away right but small starting values.
+- The same measurements told in another unit could get another answer. Read in ten units of x and y,
+  the version before put another law first in 39% of the readings, refused a law in one unit and not in
+  another in 34%, and refused the true law in 34%. With one rule for every unit (`kepler.solve`) no law
+  came first in another unit in 6,480 readings, no curve, band or chance moved, and the true law was
+  refused in one question of 720 (a registered run, which missed one mark of eight: nonsense was
+  accepted in 2 questions of 100, where 1 was allowed). The code has been changed since that run, after
+  three independent reviews; `HISTORY.md` says what the same questions give now.

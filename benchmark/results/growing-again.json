@@ -1,0 +1,747 @@
+{
+ "salt": 39,
+ "replicates": 2000,
+ "cells": [
+  {
+   "situation": "yes-no",
+   "runs": 20,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0005,
+    "coverage": {
+     "k": 0.96,
+     "x0": 0.8845
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0125,
+    "reject_5": 0.0435,
+    "coverage": {
+     "k": 0.956,
+     "x0": 0.948
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0125,
+    "reject_5": 0.0435,
+    "coverage": {
+     "k": 0.956,
+     "x0": 0.948
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "yes-no",
+   "runs": 50,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.946,
+     "x0": 0.8895
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0105,
+    "reject_5": 0.0555,
+    "coverage": {
+     "k": 0.95,
+     "x0": 0.955
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0105,
+    "reject_5": 0.0555,
+    "coverage": {
+     "k": 0.95,
+     "x0": 0.955
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "yes-no",
+   "runs": 200,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.9555,
+     "x0": 0.887
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0095,
+    "reject_5": 0.0535,
+    "coverage": {
+     "k": 0.9535,
+     "x0": 0.95
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0095,
+    "reject_5": 0.0535,
+    "coverage": {
+     "k": 0.9535,
+     "x0": 0.95
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, binomial",
+   "runs": 3,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.955,
+     "x0": 0.9
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0035,
+    "reject_5": 0.0305,
+    "coverage": {
+     "k": 0.953,
+     "x0": 0.9565
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0035,
+    "reject_5": 0.0305,
+    "coverage": {
+     "k": 0.953,
+     "x0": 0.9565
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, binomial",
+   "runs": 5,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.957,
+     "x0": 0.8945
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.006,
+    "reject_5": 0.0295,
+    "coverage": {
+     "k": 0.955,
+     "x0": 0.9595
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.006,
+    "reject_5": 0.0295,
+    "coverage": {
+     "k": 0.955,
+     "x0": 0.9595
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, binomial",
+   "runs": 10,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.9615,
+     "x0": 0.8935
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.007,
+    "reject_5": 0.039,
+    "coverage": {
+     "k": 0.954,
+     "x0": 0.953
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.007,
+    "reject_5": 0.039,
+    "coverage": {
+     "k": 0.954,
+     "x0": 0.953
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, extra",
+   "runs": 3,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0015,
+    "reject_5": 0.004,
+    "coverage": {
+     "k": 0.946,
+     "x0": 0.868
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0135,
+    "reject_5": 0.0595,
+    "coverage": {
+     "k": 0.9515,
+     "x0": 0.945
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0135,
+    "reject_5": 0.0595,
+    "coverage": {
+     "k": 0.9515,
+     "x0": 0.945
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, extra",
+   "runs": 5,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0005,
+    "coverage": {
+     "k": 0.951,
+     "x0": 0.887
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.0095,
+    "reject_5": 0.052,
+    "coverage": {
+     "k": 0.9455,
+     "x0": 0.9435
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.0095,
+    "reject_5": 0.052,
+    "coverage": {
+     "k": 0.9455,
+     "x0": 0.9435
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "batch, extra",
+   "runs": 10,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.0,
+    "reject_5": 0.0,
+    "coverage": {
+     "k": 0.9495,
+     "x0": 0.9015
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "constant": {
+    "reject_1": 0.011,
+    "reject_5": 0.056,
+    "coverage": {
+     "k": 0.944,
+     "x0": 0.9475
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   },
+   "tallies": {
+    "reject_1": 0.011,
+    "reject_5": 0.056,
+    "coverage": {
+     "k": 0.944,
+     "x0": 0.9475
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": null
+   }
+  },
+  {
+   "situation": "counts, Poisson",
+   "runs": 3,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.1375,
+    "reject_5": 0.2865,
+    "coverage": {
+     "a": 0.963,
+     "b": 0.952
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.2195
+   },
+   "constant": {
+    "reject_1": 0.004,
+    "reject_5": 0.035,
+    "coverage": {
+     "a": 0.9485,
+     "b": 0.9525
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.011
+   },
+   "tallies": {
+    "reject_1": 0.0125,
+    "reject_5": 0.057,
+    "coverage": {
+     "a": 0.9375,
+     "b": 0.951
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.025
+   }
+  },
+  {
+   "situation": "counts, Poisson",
+   "runs": 5,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.142,
+    "reject_5": 0.306,
+    "coverage": {
+     "a": 0.962,
+     "b": 0.951
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.304
+   },
+   "constant": {
+    "reject_1": 0.007,
+    "reject_5": 0.0385,
+    "coverage": {
+     "a": 0.95,
+     "b": 0.952
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0375
+   },
+   "tallies": {
+    "reject_1": 0.013,
+    "reject_5": 0.055,
+    "coverage": {
+     "a": 0.9415,
+     "b": 0.951
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.055
+   }
+  },
+  {
+   "situation": "counts, Poisson",
+   "runs": 10,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.1685,
+    "reject_5": 0.3125,
+    "coverage": {
+     "a": 0.9705,
+     "b": 0.951
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.4745
+   },
+   "constant": {
+    "reject_1": 0.008,
+    "reject_5": 0.0395,
+    "coverage": {
+     "a": 0.954,
+     "b": 0.9495
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.152
+   },
+   "tallies": {
+    "reject_1": 0.0115,
+    "reject_5": 0.052,
+    "coverage": {
+     "a": 0.9485,
+     "b": 0.9495
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.1775
+   }
+  },
+  {
+   "situation": "counts, extra",
+   "runs": 3,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.129,
+    "reject_5": 0.282,
+    "coverage": {
+     "a": 0.955,
+     "b": 0.945
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.158
+   },
+   "constant": {
+    "reject_1": 0.0075,
+    "reject_5": 0.05,
+    "coverage": {
+     "a": 0.95,
+     "b": 0.953
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0095
+   },
+   "tallies": {
+    "reject_1": 0.01,
+    "reject_5": 0.045,
+    "coverage": {
+     "a": 0.935,
+     "b": 0.95
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0075
+   }
+  },
+  {
+   "situation": "counts, extra",
+   "runs": 5,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.1555,
+    "reject_5": 0.2955,
+    "coverage": {
+     "a": 0.9665,
+     "b": 0.9475
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.2025
+   },
+   "constant": {
+    "reject_1": 0.01,
+    "reject_5": 0.0505,
+    "coverage": {
+     "a": 0.9445,
+     "b": 0.9425
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0135
+   },
+   "tallies": {
+    "reject_1": 0.0105,
+    "reject_5": 0.058,
+    "coverage": {
+     "a": 0.934,
+     "b": 0.942
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0105
+   }
+  },
+  {
+   "situation": "counts, extra",
+   "runs": 10,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.1865,
+    "reject_5": 0.346,
+    "coverage": {
+     "a": 0.966,
+     "b": 0.9435
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.301
+   },
+   "constant": {
+    "reject_1": 0.014,
+    "reject_5": 0.055,
+    "coverage": {
+     "a": 0.936,
+     "b": 0.9365
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.032
+   },
+   "tallies": {
+    "reject_1": 0.017,
+    "reject_5": 0.057,
+    "coverage": {
+     "a": 0.9265,
+     "b": 0.9355
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0295
+   }
+  },
+  {
+   "situation": "counts, growing",
+   "runs": 3,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.3255,
+    "reject_5": 0.5035,
+    "coverage": {
+     "a": 0.96,
+     "b": 0.9305
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.351
+   },
+   "constant": {
+    "reject_1": 0.0685,
+    "reject_5": 0.1965,
+    "coverage": {
+     "a": 0.9725,
+     "b": 0.95
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.072
+   },
+   "tallies": {
+    "reject_1": 0.0195,
+    "reject_5": 0.073,
+    "coverage": {
+     "a": 0.9495,
+     "b": 0.937
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0105
+   }
+  },
+  {
+   "situation": "counts, growing",
+   "runs": 5,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.4055,
+    "reject_5": 0.567,
+    "coverage": {
+     "a": 0.965,
+     "b": 0.93
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.4445
+   },
+   "constant": {
+    "reject_1": 0.1075,
+    "reject_5": 0.239,
+    "coverage": {
+     "a": 0.9705,
+     "b": 0.94
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.1095
+   },
+   "tallies": {
+    "reject_1": 0.022,
+    "reject_5": 0.0705,
+    "coverage": {
+     "a": 0.9445,
+     "b": 0.9365
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.0095
+   }
+  },
+  {
+   "situation": "counts, growing",
+   "runs": 10,
+   "replicates": 2000,
+   "values": {
+    "reject_1": 0.426,
+    "reject_5": 0.5775,
+    "coverage": {
+     "a": 0.9715,
+     "b": 0.939
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.494
+   },
+   "constant": {
+    "reject_1": 0.109,
+    "reject_5": 0.273,
+    "coverage": {
+     "a": 0.9725,
+     "b": 0.951
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.1355
+   },
+   "tallies": {
+    "reject_1": 0.013,
+    "reject_5": 0.0535,
+    "coverage": {
+     "a": 0.9425,
+     "b": 0.944
+    },
+    "tested": 2000,
+    "fitted": 2000,
+    "rival_reject_1": 0.002
+   }
+  }
+ ],
+ "code": {
+  "commit": "b529e36b17d5f7e7f92d10872011c91af757bc56",
+  "dirty": false
+ },
+ "python": "3.12.3",
+ "seconds": 9093.769112348557,
+ "judged": {
+  "passed": true,
+  "checks": {
+   "reject_1_cell_max": {
+    "value": 0.022,
+    "op": "<=",
+    "mark": 0.03,
+    "passed": true
+   },
+   "reject_1_mean": {
+    "value": 0.011777777777777778,
+    "op": "in",
+    "mark": [
+     0.008,
+     0.016
+    ],
+    "passed": true
+   },
+   "growing_reject_1_mean": {
+    "value": 0.018166666666666664,
+    "op": "<=",
+    "mark": 0.025,
+    "passed": true
+   },
+   "growing_constant_over_tallies": {
+    "value": 5.229357798165138,
+    "op": ">=",
+    "mark": 3.0,
+    "passed": true
+   },
+   "one_dispersion_reject_1_mean": {
+    "value": 0.012416666666666668,
+    "op": "<=",
+    "mark": 0.016,
+    "passed": true
+   },
+   "reject_5_cell_max": {
+    "value": 0.073,
+    "op": "<=",
+    "mark": 0.09,
+    "passed": true
+   },
+   "coverage_min": {
+    "value": 0.9265,
+    "op": ">=",
+    "mark": 0.905,
+    "passed": true
+   }
+  }
+ },
+ "marks": "tallies_growing"
+}
