@@ -4,8 +4,9 @@ second of them. Most of it was found by an independent review (benchmark/HISTORY
 import numpy as np
 import pytest
 
-from kepler import (fit, fit_groups, fit_runs, fit_tally, heldout_test, identify_fit, intervals, predict, rank,
-                    summarise, tally)
+from kepler import (Law, compare_replicates, fit, fit_groups, fit_runs, fit_tally, heldout_test, identify_fit, intervals,
+                    predict, rank, summarise, tally)
+from kepler.solve import minimise
 
 
 def law_of(name, params, x, rng, noise, **kw):
@@ -80,6 +81,123 @@ def test_an_equation_with_two_decays_is_not_left_with_one():
         f = fit("1.0*exp(-x/2.0) + 1.0*exp(-x/10.0)", x, y)
         found += not f.ill_conditioned and f.rss <= 1.001 * np.sum((y - clean) ** 2)
     assert found == 4
+
+
+def test_two_decays_whose_rates_meet_on_the_way_are_not_at_their_limit():
+    """NIST's MGH17 from its far start. On the way the two rates come together and both amplitudes grow:
+    neither is told apart there, the curve hardly moves, and it looks like a limit. It is not one, and a
+    fit that is cut off there has to go on."""
+    law = Law("two_decays", "b1 + b2*exp(-x*b4) + b3*exp(-x*b5)", ("b1", "b2", "b3", "b4", "b5"), "NIST StRD",
+              lambda x=None, y=None: [0.5, 1.5, -1.0, 0.01, 0.02])
+    true = np.array([0.37541, 1.93585, -1.46469, 0.0128675, 0.0221227])
+    x = 10.0 * np.arange(33)
+    y = true[0] + true[1] * np.exp(-x * true[3]) + true[2] * np.exp(-x * true[4])
+    y = y + 1.3e-3 * np.random.default_rng(17).standard_normal(33)
+    near, far = fit(law, x, y), fit(law, x, y, p0=[50.0, 150.0, -100.0, 1.0, 2.0])
+    assert not near.ill_conditioned and not far.ill_conditioned
+    assert far.params == pytest.approx(near.params, rel=1e-6)  # each constant in its own place, too
+    assert np.all(np.abs(np.array(far.params) - true) < 5 * np.array(far.stderr))
+
+
+def test_a_plateau_that_a_poor_start_led_to_is_not_the_end():
+    """With one of two rates a hundred times too fast its term is over before the second setting: the sum
+    is flat there, and hundreds of times what it could be."""
+    law = Law("rise_and_fall", "a*(exp(-k*x) - exp(-m*x))", ("a", "k", "m"), "test", lambda x=None, y=None: [1.0, 0.03, 0.3])
+    x, found = np.linspace(0.0, 200.0, 24), 0
+    for key in range(12):
+        rng = np.random.default_rng([170, key])
+        k, m = 10 ** rng.uniform(-1.8, -1.2), 10 ** rng.uniform(-0.9, -0.5)
+        y = 2.0 * (np.exp(-k * x) - np.exp(-m * x)) + 2e-3 * rng.standard_normal(24)
+        near, far = fit(law, x, y, p0=[2.0, k, m]), fit(law, x, y, p0=[2.0, k, 100 * m])
+        found += far.rss <= near.rss * (1 + 1e-6) and not far.ill_conditioned
+    assert found >= 11
+
+
+@pytest.mark.parametrize("sharp", [40.0, 400.0, 4000.0, 4e6])
+def test_a_step_is_seen_however_sharp_it_is(sharp):
+    """What a step does between two settings was looked for on a grid, which the sharpest slip through."""
+    x = np.linspace(1.0, 10.0, 12)
+    y = np.where(x > 5.3, 5.0, 0.0) + 0.05 * np.random.default_rng(171).standard_normal(12)
+    f = fit("logistic", x, y, p0=[5.0, sharp, 5.3])
+    assert not f.ill_conditioned and "only bound" in f.message and f.value("c") == pytest.approx(5.0, abs=0.2)
+    group = np.repeat(["a", "b"], 12)
+    both = fit_groups("logistic", np.tile(x, 2), np.concatenate([y, 2 * y]), group, shared=("k", "x0"),
+                      p0=[5.0, 10.0, sharp, 5.3])
+    assert both.success and not both.ill_conditioned
+
+
+def test_resamples_of_a_law_at_its_limit_are_fitted_too():
+    """A decay that is over before the second setting, in eight replicates: it is chosen in every resample."""
+    x = np.linspace(0.0, 10.0, 11)
+    Y = 1 + 3 * np.exp(-x / 0.1) + 0.1 * np.random.default_rng(5).standard_normal((8, 11))
+    assert compare_replicates(["linear", "relaxation"], x, Y, resamples=25).shares["relaxation"] >= 0.95
+
+
+@pytest.mark.parametrize("shared", [(), ("tau",)])
+def test_groups_of_decays_over_before_the_second_setting(shared):
+    """About one middle for all groups such a decay is less than a double holds, and its amplitude more. With
+    nothing shared the groups' fit is each group's own."""
+    x = np.linspace(0.0, 10.0, 11)
+    for key in range(12):
+        rng = np.random.default_rng([172, key])
+        tau = 10 ** rng.uniform(-2.0, -0.7)
+        ya, yb = (1 + c * np.exp(-x / tau) + 0.1 * rng.standard_normal(11) for c in (5.0, 9.0))
+        both = fit_groups("relaxation", np.tile(x, 2), np.concatenate([ya, yb]), np.repeat(["a", "b"], 11), shared=shared)
+        own = [fit("relaxation", x, y) for y in (ya, yb)]
+        assert both.success and not both.ill_conditioned
+        assert both.value("a", "b") == pytest.approx(9.0, abs=5 * both.error("a", "b"))
+        assert both.rss >= sum(f.rss for f in own) * (1 - 1e-6)
+        if not shared:
+            assert both.rss == pytest.approx(sum(f.rss for f in own), rel=1e-6)
+
+
+def test_runs_of_a_decay_over_before_the_second_setting_with_varying_scatter():
+    """No setting moves its tau, or as good as none, and the variance of that is more than a double holds."""
+    x = np.tile(np.linspace(0.0, 10.0, 11), 4)
+    for key in range(12):
+        rng = np.random.default_rng([173, key])
+        y = 1 + 5 * np.exp(-x / 10 ** rng.uniform(-2.0, -0.7)) + 0.1 * rng.standard_normal(44)
+        f = fit_runs("relaxation", summarise(x, y), varying=True)
+        assert f.success and not f.ill_conditioned and f.value("a") == pytest.approx(5.0, abs=5 * f.error("a"))
+
+
+def test_a_constant_that_moves_nothing_stays_where_it_is():
+    """The slope of a step's steepness is some 1e-15 here: a promise that a step of 1e15 takes away what is
+    left. It used to be taken."""
+    x = np.linspace(1.0, 10.0, 12)
+    y = np.where(x > 5.3, 5.0, 0.0) + 0.05 * np.random.default_rng(171).standard_normal(12)
+
+    def law(p):
+        return p[0] / (1 + np.exp(-p[1] * (x - p[2])))
+
+    def slopes(p):
+        up, edge = 1 / (1 + np.exp(-p[1] * (x - p[2]))), np.exp(-p[1] * np.abs(x - p[2]))
+        bend = p[0] * edge / (1 + edge) ** 2  # (up * (1 - up), and not lost in the last digit of 1)
+        return np.column_stack([up, bend * (x - p[2]), -bend * p[1]])
+
+    sol = minimise(lambda p: law(p) - y, [4.0, 90.0, 5.55], slopes, size=2.5)
+    assert sol.converged and sol.at_limit and sol.params[0] == pytest.approx(np.mean(y[x > 5.3]), rel=1e-9)
+    assert sol.params[1] == 90.0 and sol.params[2] == 5.55
+    free = minimise(lambda p: law(p) - y, [4.0, 3.0, 5.0], slopes, size=2.5)  # (and moves where it can)
+    assert free.params[1] != 3.0 and np.sum((law(free.params) - y) ** 2) < 1.01 * np.sum((law(sol.params) - y) ** 2)
+
+
+@pytest.mark.parametrize("law, true, which", [("logistic", (5.0, 1.5, 4.0), 1), ("logistic", (5.0, 1.5, 4.0), 2),
+                                              ("exponential", (5.0, -0.4), 1), ("relaxation", (1.0, 5.0, 2.0), 2)])
+def test_a_plateau_is_not_a_limit(law, true, which):
+    """A start with one constant far out of sight (a step a million times too sharp, a middle in another
+    town) lies where nothing moves the curve, which is what a law at its limit looks like. Going back
+    from a true limit leads nowhere; from here it leads down."""
+    x = np.linspace(0.0, 10.0, 21)
+    curve = {"logistic": lambda c, k, x0: c / (1 + np.exp(-k * (x - x0))), "exponential": lambda a, b: a * np.exp(b * x),
+             "relaxation": lambda c, a, t: c + a * np.exp(-x / t)}[law]
+    y = curve(*true) + 0.05 * np.random.default_rng(174).standard_normal(21)
+    best = fit(law, x, y)
+    for factor in (1e-6, 1e-4, 1e4, 1e6):
+        start = np.array(true)
+        start[which] *= factor
+        f = fit(law, x, y, p0=start)
+        assert not f.ill_conditioned and f.params == pytest.approx(best.params, rel=1e-6), factor
 
 
 def test_an_equation_s_own_numbers_need_not_be_near():

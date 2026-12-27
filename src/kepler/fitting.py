@@ -433,7 +433,8 @@ def fit(
         inflate: with absolute_sigma, scale the covariance up by the reduced chi-square when it
             exceeds 1 (see the module docstring); for a binomial or Poisson fit, by the
             deviance per degree of freedom (a quasi-likelihood).
-        p0: starting constants, instead of the law's own guess or the skeleton's literals.
+        p0: starting constants, instead of the law's own guess or the skeleton's literals. Where they
+            lead nowhere, some others beside them are tried as well.
 
     A law whose domain excludes the data (log x at x <= 0) gives a Fit with success=False
     and the reason in `message`, so it can be ranked as ineligible. Malformed input (lengths
@@ -491,7 +492,7 @@ def fit(
                        variables=variables)
 
     params, ill, message = _least_squares(param_expr, symbols, variables, cols, y_arr, weights, space, starts,
-                                          max_nfev, literal=law is None)
+                                          max_nfev, given=law is None or p0 is not None)
     expression = _with_values(param_expr, symbols, params)
     if variables == ("x",) and p0 is None:
         # A law of one variable, from its own start: written for people, and looked at for large
@@ -593,14 +594,39 @@ def _other_literals(param_expr, symbols, variables, cols, y, weights, space, sta
 _FACTORS = (1.0, 0.1, 10.0, 0.01, 100.0, 0.3, 3.0, 0.03, 30.0)
 
 
-def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev, literal=False):
+def _off_the_plateau(residuals, params: np.ndarray, size: float) -> Optional[np.ndarray]:
+    """The constants with one of them taken up or down, by a factor of three as often as it takes, to
+    where the sum of squares is least, or None where it is less nowhere. A step a thousand times too
+    sharp for the data moves nothing when it is made a little less sharp, and is taken for a law at its
+    limit; from a true limit no way back leads down."""
+    def amiss(p):
+        with np.errstate(all="ignore"):
+            total = float(np.sum((residuals(p) / size) ** 2))
+        return total if math.isfinite(total) else math.inf
+
+    least, best = amiss(params) * (1.0 - 1e-6), None
+    for j in range(len(params)):
+        for factor in _LADDER:
+            there = params.copy()
+            there[j] *= factor
+            total = amiss(there)
+            if total < least:
+                least, best = total, there
+    return best
+
+
+_LADDER = tuple(3.0 ** n for n in range(-30, 31) if n)
+
+
+def _least_squares(param_expr, symbols, variables, cols, y, weights, space, starts, max_nfev, given=False):
     """Weighted least squares for any number of variables: (constants, not converged, message). Every
     one of `starts` is followed for a while (SECOND_TRY evaluations; most fits are done long before)
     and the best taken to its end: how near a start lies does not say what it leads to. Where that
-    would be refused, the law is also tried written about the plain middle of the data, and as the
-    caller wrote it; and where the start was an equation's own numbers (`literal`), from others
-    beside them. Two decays that end with one rate, and a relaxation that ran off to a straight
-    line, are mostly found so."""
+    would be refused, or is a law at its limit, the law is also tried written about the plain middle of
+    the data, and as the caller wrote it; from where one constant alone, taken up or down, does better;
+    and where the start was not the law's own guess but `given`, by an equation's numbers or by the
+    caller, from others beside it. Two decays that end with one rate, and a relaxation that ran off to
+    a straight line, are mostly found so."""
     plain = Inside(param_expr, symbols, _variable_symbols(variables), cols)
     target = np.log(y) if space == "log" else y
     size = data_size(target, weights)
@@ -612,12 +638,14 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
         return np.sum((scaled(plain)[0](plain.inner(p)) / size) ** 2)
 
     def attempt(law, start, most):
-        """(what is left, whether it settled and its constants are told apart, constants, Solution, law)"""
+        """(what is left; 2 where it settled and its constants are told apart, 1 where the law is at its
+        limit, which may be a plateau that a poor start led to, and 0 otherwise; constants, Solution, law)"""
         residuals, slopes = scaled(law)
         sol = minimise(residuals, law.inner(start), slopes, size=size, max_nfev=most)
         total = float(np.sum((residuals(sol.params) / size) ** 2))
-        fine = sol.converged and condition_number(sol.slopes) <= TOLD_APART
-        return total if math.isfinite(total) else math.inf, fine, law.outer(sol.params), sol, law
+        apart = sol.converged and condition_number(sol.slopes) <= TOLD_APART
+        grade = 0 if not apart else 1 if sol.at_limit else 2
+        return total if math.isfinite(total) else math.inf, grade, law.outer(sol.params), sol, law
 
     def follow(ways, best=None):
         for law, start in ways:
@@ -627,21 +655,34 @@ def _least_squares(param_expr, symbols, variables, cols, y, weights, space, star
             except Exception:  # scipy raises on a start that is not finite
                 continue
             if best is None or one[0] < best[0] * (1.0 - 1e-6) or (
-                    one[1] and not best[1] and one[0] <= best[0] * (1.0 + 1e-6)):
+                    one[1] > best[1] and one[0] <= best[0] * (1.0 + 1e-6)):
                 best = one
         return best
+
+    def to_its_end(best):
+        # A law that was cut off may look as if it were at its limit and be on its way still: two decays
+        # whose rates have met, before they part again.
+        on_its_way = best[3].at_limit or not best[3].converged
+        if not on_its_way or best[3].evaluations < SECOND_TRY or max_nfev <= SECOND_TRY:
+            return best
+        one = attempt(best[4], best[2], max_nfev - SECOND_TRY)
+        return one if one[0] <= best[0] else best
 
     best = follow((None, p) for p in starts)
     if best is None:
         return [float(v) for v in starts[0]], True, "the law is not finite at its starting constants"
-    if not best[1] and plain.shifts:
+    if best[1] < 2 and plain.shifts:
         best = follow([(way, p) for p in starts for way in (plain, plain.as_it_stands())], best)
-    if not best[1] and literal:
-        best = follow([(None, p) for p in _other_literals(param_expr, symbols, variables, cols, y, weights, space,
-                                                          starts[0], amiss)], best)
-    if not best[3].converged and best[3].evaluations >= SECOND_TRY and max_nfev > SECOND_TRY:
-        one = attempt(best[4], best[2], max_nfev - SECOND_TRY)
-        best = one if one[0] <= best[0] else best
+    best = to_its_end(best)
+    for _ in symbols:  # (each may be out of sight)
+        back = _off_the_plateau(scaled(best[4])[0], best[3].params, size) if best[1] < 2 else None
+        if back is None:
+            break
+        best = to_its_end(follow([(best[4], best[4].outer(back))], best))
+    if best[1] < 2 and given:
+        others = _other_literals(param_expr, symbols, variables, cols, y, weights, space, starts[0], amiss)
+        further = follow([(None, p) for p in others], best)
+        best = best if further is best else to_its_end(further)
     return [float(v) for v in best[2]], not best[3].converged, best[3].message
 
 
@@ -670,16 +711,50 @@ def _shapeless(slopes, inner: np.ndarray, errors: np.ndarray) -> bool:
     return bool(np.any(np.isfinite(then) & (then <= 1e-9 * here) & (here > 0)))
 
 
-def _between(cols: Sequence[np.ndarray]) -> Optional[List[np.ndarray]]:
-    """Places between the settings of a law of one variable: across each gap, and closer and closer to
-    both its ends, for a decay may be over a millionth of the way to the second setting."""
-    xs = np.unique(cols[0])
-    if len(cols) != 1 or len(xs) < 2:
+_ON_THE_WAY = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+
+def _between(x: np.ndarray, curve: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
+    """Places between the settings: across each gap; closer and closer to both its ends, for a decay
+    may be over a millionth of the way to the second setting; and where `curve` is a tenth, a quarter,
+    a half of the way from what it is at one setting to what it is at the next, for a step may be
+    sharper than any grid is fine."""
+    xs = np.unique(x)
+    near, gap = 10.0 ** -np.arange(1.0, 10.0), np.diff(xs)[:, None]
+    grid = [(xs[:-1, None] + gap * np.concatenate([near, np.linspace(0.2, 0.8, 7)])).ravel(),
+            (xs[1:, None] - gap * near).ravel()]
+    low, high = (np.repeat(ends, len(_ON_THE_WAY)) for ends in (xs[:-1], xs[1:]))
+    with np.errstate(all="ignore"):
+        first = curve(low)
+        aim = first + (curve(high) - first) * np.tile(_ON_THE_WAY, len(xs) - 1)
+        for _ in range(60):
+            middle = low + (high - low) / 2
+            before = (curve(middle) - aim) * (first - aim) > 0
+            low, high = np.where(before, middle, low), np.where(before, high, middle)
+    return np.concatenate([*grid, low, high])
+
+
+def _in_the_gaps(law: Inside, cols: Sequence[np.ndarray], space: str, weight: float):
+    """What `_judged` looks between the settings with: from the fitted (inner) constants to the law's
+    slopes there as a function of the constants, on the scale of the fit, each place weighing `weight`.
+    None for a law of several variables, or with a single setting."""
+    if len(cols) != 1 or len(np.unique(cols[0])) < 2:
         return None
-    near = 10.0 ** -np.arange(1.0, 10.0)
-    gap = np.diff(xs)[:, None]
-    return [np.concatenate([(xs[:-1, None] + gap * np.concatenate([near, np.linspace(0.2, 0.8, 7)])).ravel(),
-                            (xs[1:, None] - gap * near).ravel()])]
+
+    def at(places, weight):
+        return on_scale(lambda p: law.value_at([places], p), lambda p: law.slopes_at([places], p), 0.0,
+                        np.full(len(places), weight), space)
+
+    def look(inner):
+        slopes = at(_between(cols[0], lambda places: at(places, 1.0)[0](inner)), weight)[1]
+
+        def finite(p):  # (a place where the slope is not a number says nothing)
+            out = slopes(p)
+            return np.where(np.isfinite(out), out, 0.0)
+
+        return finite
+
+    return look
 
 
 def _judged(slopes, inner, s2: float, needed: bool, between=None) -> Optional[Tuple[np.ndarray, np.ndarray]]:
@@ -687,8 +762,8 @@ def _judged(slopes, inner, s2: float, needed: bool, between=None) -> Optional[Tu
     constants, in units of one row's error over the root of s2): (R, with their covariance R R^T;
     which of them the data only bound, the law being at its limit in them: kepler.solve), or None
     where they cannot be told apart. A limit is spoken of where the law is `needed`, and where it
-    does something `between` the settings (the slopes there): a step has to lie somewhere, but the
-    fall of a window that has not begun by the last setting is no part of what was seen."""
+    does something `between` the settings (`_in_the_gaps`): a step has to lie somewhere, but the fall
+    of a window that has not begun by the last setting is no part of what was seen."""
     k, here, error = len(inner), slopes(inner), math.sqrt(s2)
     root = spread(here, s2)
     if root is not None and not out_of_reach(slopes, inner, lengths(root.T)):
@@ -701,8 +776,11 @@ def _judged(slopes, inner, s2: float, needed: bool, between=None) -> Optional[Tu
         return out_of_reach(slopes, inner, np.where(errors > 0, errors, np.inf))
 
     known, lost = limits(slopes, inner, here, error, far)
-    there = between(inner)
-    if not known.shape[1] or not lost.shape[1] or any(settled(between, inner, there, d, error) for d in lost.T):
+    if not known.shape[1] or not lost.shape[1]:
+        return None
+    look = between(inner)
+    there = look(inner)
+    if any(settled(look, inner, there, d, error) for d in lost.T):
         return None
     with np.errstate(all="ignore"):
         wide = np.minimum(error / lengths(here @ lost), REACH / np.max(np.abs(lost) / np.abs(inner)[:, None], axis=0))
@@ -721,13 +799,10 @@ def _errors(param_expr, symbols, variables, cols, params, target, weights, space
     constants that the data only bound): judged (_judged) and worked out with the law written about
     where its amplitudes are seen (kepler.refine.Inside), so that neither hangs on the unit of x, and
     turned back. `flat`: the data do not vary, and what they say of the shape of a term is nothing."""
-    law, k, places = Inside(param_expr, symbols, _variable_symbols(variables), cols), len(symbols), _between(cols)
+    law, k = Inside(param_expr, symbols, _variable_symbols(variables), cols), len(symbols)
     law = law.where_seen(params, lambda law: on_scale(law.value, law.slopes, target, weights, space)[1])
-    between = None if places is None else on_scale(
-        lambda p: law.value_at(places, p), lambda p: law.slopes_at(places, p), 0.0,
-        np.full(len(places[0]), float(np.median(weights))), space)[1]
     slopes, inner = on_scale(law.value, law.slopes, target, weights, space)[1], law.inner(params)
-    told = _judged(slopes, inner, s2, needed, between)
+    told = _judged(slopes, inner, s2, needed, _in_the_gaps(law, cols, space, float(np.median(weights))))
     if told is None or (flat and _shapeless(slopes, inner, lengths(told[0].T))):
         return np.full((k, k), np.inf), OPEN, law.shifts, None, ""
     with np.errstate(all="ignore"):
@@ -847,11 +922,9 @@ def _fit_likelihood(skeleton, law, variables, cols, lik: Likelihood, p0, inflate
     if sol.singular and sol.converged and not lik.extra_names:
         with np.errstate(all="ignore"):
             says = np.sqrt(lik.told(model.value(sol.params)))[:, None]
-            places = _between(cols)
-            usual = float(np.median(says))
         needed = 2.0 * (null - sol.nll) > (k - 1) * math.log(max(lik.n_obs, 2)) + 6.0
         told = _judged(lambda p: says * model.jacobian(p), sol.params, 1.0, needed,
-                       None if places is None else lambda p: usual * law_inside.slopes_at(places, p))
+                       _in_the_gaps(law_inside, cols, "linear", float(np.median(says))))
         if told is not None:
             sol = dataclasses.replace(sol, covariance=told[0] @ told[0].T, singular=False)
             bound = _only_bound(symbols, told[1])

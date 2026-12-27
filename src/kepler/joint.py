@@ -33,9 +33,9 @@ from kepler.fitting import (
     OPEN,
     UNHELD,
     Fit,
-    _between,
     _check_space,
     _columns,
+    _in_the_gaps,
     _jsonable,
     _judged,
     _needed,
@@ -284,77 +284,110 @@ def fit_groups(
               if s not in free and free & set(constants[k + 1:])]
     inside = [Inside(expr, symbols, _variable_symbols(law.variables), [c[r] for c in cols], whole=cols, leave=leave)
               for r in group_rows]
-    turned = _Turned(inside, layout.index)
 
-    def mu(theta):
-        out = np.empty(n)
-        for g, rows in enumerate(group_rows):
-            out[rows] = inside[g].value(theta[layout.index[g]])
-        return out
-
-    def jac(theta):
-        out = np.zeros((n, len(theta)))
-        for g, rows in enumerate(group_rows):
-            local = inside[g].slopes(theta[layout.index[g]])
-            for j in range(len(law.params)):
-                out[rows, layout.index[g, j]] += local[:, j]
-        return out
+    laws = _Together(inside, group_rows, layout.index)
 
     common = dict(name=name, law=law, groups=groups, shared=shared, param_names=tuple(layout.names), n=n,
                   middles=Inside(expr, symbols, _variable_symbols(law.variables), cols).shifts)
     if problem:
         return _failed(common, start, problem, likelihood, space, gaussian, sigma, absolute_sigma)
-    if gaussian:
-        return _gaussian(common, mu, jac, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev, turned,
-                         between=_gaps(inside, [[c[r] for c in cols] for r in group_rows], layout.index, space))
-    lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
-    return _likelihood(common, Model(mu, jac), lik, start, inflate, max_nfev, turned)
+    if not gaussian:
+        lik = make(likelihood, y_arr, trials=trials, exposure=exposure, censored=censored)
+        return _likelihood(common, laws, lik, start, inflate, max_nfev)
+
+    group_cols = [[c[rows] for c in cols] for rows in group_rows]
+
+    def fitted(laws):
+        return _gaussian(common, laws, group_cols, start, y_arr, sigma, space, absolute_sigma, inflate, max_nfev)
+
+    first = fitted(laws)
+    if first.success and not first.ill_conditioned:
+        return first
+    # As for one law (kepler.fitting._least_squares): about where the amplitudes are seen, and not about one
+    # middle for all groups, where a decay that is over early may be less than a double holds.
+    try:
+        second = fitted(laws.where_seen(start, _point_weights(sigma, y_arr, space), space))
+    except ValueError:  # starting constants that are not finite there
+        return first
+    better = second.success and (not first.success or second.rss < first.rss * (1.0 - 1e-6)
+                                 or (not second.ill_conditioned and second.rss <= first.rss * (1.0 + 1e-6)))
+    return second if better else first
 
 
-def _gaps(inside: Sequence[Inside], cols: Sequence[Sequence[np.ndarray]], index: np.ndarray, space: str):
-    """The slopes of every group's law between its settings (kepler.fitting._between), as a function of
-    all constants; None for a law of several variables, or where a group has one setting."""
-    places = [_between(c) for c in cols]
-    if any(p is None for p in places):
-        return None
+class _Together:
+    """One law in every group, each written as kepler.refine.Inside has it, as a law of all the groups'
+    constants in one vector: its value and slopes over all rows, and the constants in the solver's form
+    (`inner`) and back. `rows`: each group's; `index`: where its constants stand in the vector."""
 
-    def slopes(theta):
-        rows = []
-        for law, at, there in zip(inside, index, places):
-            local, own = np.zeros((len(there[0]), len(theta))), law.slopes_at(there, theta[at])
-            if space == "log":
-                own = own / law.value_at(there, theta[at])[:, None]
-            for j, i in enumerate(at):
-                local[:, i] += own[:, j]
-            rows.append(local)
-        return np.concatenate(rows)
+    def __init__(self, inside: Sequence[Inside], rows: Sequence[np.ndarray], index: np.ndarray):
+        self.inside, self.rows, self.index = inside, rows, index
+        self._size = sum(len(r) for r in rows), int(np.max(index)) + 1
 
-    return slopes
+    def value(self, theta) -> np.ndarray:
+        out = np.empty(self._size[0])
+        for law, rows, at in zip(self.inside, self.rows, self.index):
+            out[rows] = law.value(theta[at])
+        return out
 
+    def slopes(self, theta) -> np.ndarray:
+        out = np.zeros(self._size)
+        for law, rows, at in zip(self.inside, self.rows, self.index):
+            out[np.ix_(rows, at)] = law.slopes(theta[at])
+        return out
 
-class _Turned:
-    """All groups' constants in one vector, in the solver's form and back (kepler.refine.Inside)."""
-
-    def __init__(self, inside: Sequence[Inside], index: np.ndarray):
-        self.inside, self.index = inside, index
+    def _each(self, theta, turned) -> np.ndarray:
+        out = np.asarray(theta, dtype=np.float64).copy()
+        for law, at in zip(self.inside, self.index):
+            out[at] = turned(law)(np.asarray(theta)[at])
+        return out
 
     def inner(self, theta) -> np.ndarray:
-        out = np.asarray(theta, dtype=np.float64).copy()
-        for law, at in zip(self.inside, self.index):
-            out[at] = law.inner(np.asarray(theta)[at])
-        return out
+        return self._each(theta, lambda law: law.inner)
 
     def outer(self, theta) -> np.ndarray:
-        out = np.asarray(theta, dtype=np.float64).copy()
-        for law, at in zip(self.inside, self.index):
-            out[at] = law.outer(np.asarray(theta)[at])
-        return out
+        return self._each(theta, lambda law: law.outer)
 
     def turn(self, theta) -> np.ndarray:
+        """d outer / d inner at the outer constants `theta`."""
         out = np.eye(len(theta))
         for law, at in zip(self.inside, self.index):
             out[np.ix_(at, at)] = law.turn(np.asarray(theta)[at])
         return out
+
+    def where_seen(self, params: np.ndarray, weights: np.ndarray, space: str) -> "_Together":
+        """The same laws about where each amplitude is seen at the (outer) constants `params`
+        (kepler.refine.Inside.seen). A middle that carries a constant which the groups share is one
+        middle for them all."""
+        def lean(rows):
+            return lambda law: on_scale(law.value, law.slopes, 0.0, weights[rows], space)[1]
+
+        seen = np.array([law.seen(params[at], lean(rows)) for law, rows, at in zip(self.inside, self.rows, self.index)])
+        for i, constants in self.inside[0].carried.items():
+            if np.any(np.ptp(self.index[:, constants], axis=0) == 0):
+                seen[:, i] = np.mean(seen[:, i])
+        return _Together([law.about(shifts) for law, shifts in zip(self.inside, seen)], self.rows, self.index)
+
+    def in_the_gaps(self, cols: Sequence[Sequence[np.ndarray]], space: str, weight: float):
+        """kepler.fitting._in_the_gaps for every group's law between its own settings (`cols`), in all the
+        constants; None for a law of several variables, or where a group has one setting."""
+        looks = [_in_the_gaps(law, c, space, weight) for law, c in zip(self.inside, cols)]
+        if any(look is None for look in looks):
+            return None
+
+        def look(fitted):
+            each = [one(fitted[at]) for one, at in zip(looks, self.index)]
+
+            def slopes(theta):
+                rows = []
+                for one, at in zip(each, self.index):
+                    own = one(theta[at])
+                    rows.append(np.zeros((len(own), len(theta))))
+                    rows[-1][:, at] = own
+                return np.concatenate(rows)
+
+            return slopes
+
+        return look
 
 
 def _covariance_turned(cov: np.ndarray, turn: np.ndarray) -> Tuple[np.ndarray, bool]:
@@ -377,16 +410,15 @@ def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute
                     error_scale=nan, ill_conditioned=False, success=False, message=message)
 
 
-def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, max_nfev, turned,
-              between=None) -> GroupFit:
+def _gaussian(common, laws: _Together, cols, start, y, sigma, space, absolute_sigma, inflate, max_nfev) -> GroupFit:
     n = common["n"]
     _check_space(space, y)
     weights = _point_weights(sigma, y, space)
     weighted = sigma is not None
     target = np.log(y) if space == "log" else y
-    residuals, slopes = on_scale(mu, jac, target, weights, space)
-    sol = minimise(residuals, turned.inner(start), slopes, size=data_size(target, weights), max_nfev=max_nfev)
-    resid, theta = residuals(sol.params), turned.outer(sol.params)
+    residuals, slopes = on_scale(laws.value, laws.slopes, target, weights, space)
+    sol = minimise(residuals, laws.inner(start), slopes, size=data_size(target, weights), max_nfev=max_nfev)
+    resid, theta = residuals(sol.params), laws.outer(sol.params)
     if not (np.all(np.isfinite(resid)) and np.all(np.isfinite(theta))):
         return _failed(common, theta, "the fitted law is not finite at every row", "gaussian", space, True,
                        sigma, absolute_sigma)
@@ -398,11 +430,12 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
         s2 = max(1.0, rss / dof) if inflate and dof > 0 else 1.0
     else:
         s2 = max(rss, none) / dof if dof > 0 else math.inf
-    usual = float(np.median(weights))
-    told = _judged(slopes, sol.params, s2, _needed(target, weights, rss, k, known, none),
-                   None if between is None else lambda p: usual * between(p))
+    laws = laws.where_seen(theta, weights, space)  # (as for one law: kepler.fitting._errors)
+    told = _judged(on_scale(laws.value, laws.slopes, target, weights, space)[1], laws.inner(theta), s2,
+                   _needed(target, weights, rss, k, known, none),
+                   laws.in_the_gaps(cols, space, float(np.median(weights))))
     cov = np.full((k, k), np.inf) if told is None else told[0] @ told[0].T
-    cov, held = _covariance_turned(cov, turned.turn(theta))
+    cov, held = _covariance_turned(cov, laws.turn(theta))
     why = OPEN if told is None else UNHELD if not held else _only_bound(common["param_names"], told[1])
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
     neg2 = rss if known else float(n * math.log(max(rss, none) / n))
@@ -414,9 +447,9 @@ def _gaussian(common, mu, jac, start, y, sigma, space, absolute_sigma, inflate, 
                     message=sol.message + (f"; {why}" if why else ""), inflate=bool(inflate and known))
 
 
-def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> GroupFit:
+def _likelihood(common, laws: _Together, lik, start, inflate, max_nfev) -> GroupFit:
     n = common["n"]
-    sol = maximise(model, lik, turned.inner(start), max_iter=max_nfev)
+    sol = maximise(Model(laws.value, laws.slopes), lik, laws.inner(start), max_iter=max_nfev)
     k = len(start)
     if not math.isfinite(sol.nll):
         return _failed(common, start, sol.message, lik.name, "linear", False, None, True)
@@ -428,9 +461,9 @@ def _likelihood(common, model: Model, lik, start, inflate, max_nfev, turned) -> 
     if "log_spread" in lik.extra_names:  # as for one law (kepler.fitting)
         error_dof = float(max(lik.n_events - k, 0))
         scale = lik.n_events / error_dof if error_dof > 0 else math.inf
-    theta = turned.outer(sol.params)
+    theta = laws.outer(sol.params)
     turn = np.eye(k + len(sol.extra))
-    turn[:k, :k] = turned.turn(theta)
+    turn[:k, :k] = laws.turn(theta)
     cov_full, held = _covariance_turned(sol.covariance * scale, turn)
     unseen = getattr(lik, "n_events", 1) == 0
     separated = (isinstance(lik, Binomial) and bool(np.all((lik.k == 0) | (lik.k == lik.n)))

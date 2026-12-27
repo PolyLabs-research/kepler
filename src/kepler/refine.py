@@ -260,8 +260,9 @@ class Inside:
 
     `value` and `slopes` take the inner constants, `value_at` and `slopes_at` other settings as well;
     `along` is the law's slope in x. `inner` and `outer` turn one kind of constants into the other, and `turn` is
-    d outer / d inner. `whole`: the data whose middle it is, when `cols` are some of them; `leave`:
-    constants that stay as they are."""
+    d outer / d inner. `carried`: for each middle the constants (by their place) that another middle
+    would change, an amplitude or all of a polynomial's but the highest. `whole`: the data whose middle
+    it is, when `cols` are some of them; `leave`: constants that stay as they are."""
 
     def __init__(self, param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol],
                  cols: Sequence[np.ndarray], whole: Optional[Sequence[np.ndarray]] = None,
@@ -270,10 +271,13 @@ class Inside:
         self._law = param_expr, symbols, variables, cols, whole, leave
         self.expr, middles, moved, lines, rates = about_the_middle(param_expr, symbols, variables, tuple(leave))
         names = tuple(s for s, _, _ in middles)
-        self._places = [_places(kind, compile_numpy(variables, of), whole if whole is not None else cols)
-                        for _, kind, of in middles]
+        self._places = [_places(kind, compile_numpy(variables, of), cols) for _, kind, of in middles]
         # the middles as they stand in an exponent: log x0, or x0
-        self.shifts = tuple(shifts if shifts is not None else (_middle(v) for v in self._places))
+        if shifts is None:
+            every = self._places if whole is None else [
+                _places(kind, compile_numpy(variables, of), whole) for _, kind, of in middles]
+            shifts = (_middle(v) for v in every)
+        self.shifts = tuple(shifts)
         at = [math.exp(s) if kind == "power" else s for s, (_, kind, _) in zip(self.shifts, middles)]
         value, grad = gradient_fn(self.expr, symbols, (*variables, *names))
         self._given = lambda cols: [*cols, *(np.full(len(cols[0]), m) for m in at)]
@@ -284,7 +288,8 @@ class Inside:
         self.slopes_at = lambda cols, p: grad(self._given(cols), p)
         self._args = symbols, variables, names
         self._rates = [symbols.index(s) for s in rates]
-        self._moved = [(symbols.index(a), i) for a, i, _ in moved] + [(symbols.index(c[0]), i) for c, i in lines]
+        self.carried = {i: [symbols.index(a)] for a, i, _ in moved}
+        self.carried.update({i: [symbols.index(s) for s in c[:-1]] for c, i in lines})
         self.moved = [(symbols.index(a), self.shifts[i], compile_numpy(symbols, e),
                        compile_numpy(symbols, _derivatives(e, symbols))) for a, i, e in moved]
         self._lines = [([symbols.index(s) for s in c], self.shifts[i]) for c, i in lines]
@@ -295,23 +300,30 @@ class Inside:
         fit (`lean`: from a law to the function that gives its slopes on that scale). What is left of
         a decay long over says nothing of it, and with x counted from there a small step in the rate
         throws the beginning far off; from here an amplitude and its rate have effects of their own."""
-        if not self._moved:
-            return self
-        shifts, left = list(self.shifts), list(self._moved)
+        return self.about(self.seen(params, lean)) if self.carried else self
+
+    def about(self, shifts: Sequence[float]) -> "Inside":
+        """The same law about other middles."""
+        expr, symbols, variables, cols, whole, leave = self._law
+        return Inside(expr, symbols, variables, cols, whole, leave, shifts)
+
+    def seen(self, params: Sequence[float], lean: Callable[["Inside"], Callable]) -> List[float]:
+        """The middles of where each amplitude is seen (`where_seen`)."""
+        shifts, left = list(self.shifts), dict(self.carried)
         # (what a decay is in the plain middle may be less than a double holds, and what a growth is
         # at x = 0 as well)
         for law in (self, self.as_it_stands()):
             with np.errstate(all="ignore"):
                 slopes = np.abs(np.asarray(lean(law)(law.inner(params)), dtype=np.float64))
-            for j, i in list(left):
-                top = float(np.max(slopes[:, j]))
+            for i, constants in list(left.items()):
+                size = slopes[:, constants[0]]
+                top = float(np.max(size))
                 if 0 < top < math.inf:
-                    shifts[i] = _middle(self._places[i], (slopes[:, j] / top) ** 2)
-                    left.remove((j, i))
+                    shifts[i] = _middle(self._places[i], (size / top) ** 2)
+                    del left[i]
             if not left:
                 break
-        expr, symbols, variables, cols, whole, leave = self._law
-        return Inside(expr, symbols, variables, cols, whole, leave, shifts)
+        return shifts
 
     def as_it_stands(self) -> "Inside":
         """The law with its constants as the caller wrote them."""

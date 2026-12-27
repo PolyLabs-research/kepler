@@ -77,7 +77,8 @@ STUCK = "stopped before converging: the sum of squares could still fall"
 class Solution:
     """Where `minimise` ended: the constants, whether that is a minimum, the share of the residuals
     `left` to take away (module docstring), the slopes there with every constant and the residuals
-    in their natural units, and how many evaluations it took."""
+    in their natural units, and how many evaluations it took. `at_limit`: converged, but in some of
+    the constants the law looks as if it had run to its limit there, and that is no minimum."""
 
     params: np.ndarray
     converged: bool
@@ -85,6 +86,7 @@ class Solution:
     slopes: np.ndarray
     evaluations: int
     message: str
+    at_limit: bool = False
 
 
 def power_of_two(values) -> np.ndarray:
@@ -237,6 +239,16 @@ def _natural(slopes: np.ndarray, params: np.ndarray) -> np.ndarray:
     return power_of_two(np.where(np.isfinite(steps) & (steps > 0), steps, own))
 
 
+def _moving(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here: np.ndarray) -> np.ndarray:
+    """Which constants a step can be taken in. Not those in which the law is so far at its limit
+    (`settled`) that all they can move it by is rounding, the data being about 1 in size: a slope of
+    1e-30 promises that a step of 1e30 takes what is left away, it never does, and the constant ends
+    wherever that throws it. All of them where there would be none."""
+    faint = lengths(here) * np.abs(params) < 1e-6  # (those only, for each costs an evaluation)
+    idle = [bool(faint[j]) and settled(slopes, params, here, e, EXACT) for j, e in enumerate(np.eye(len(params)))]
+    return np.full(len(params), True) if all(idle) else ~np.array(idle)
+
+
 def differences(residuals: Callable, sizes: Optional[Sequence[float]] = None) -> Callable:
     """Slopes by central differences, for residuals that have no exact ones. The step is a
     hundred-thousandth of the change that moves the residuals by about one, found from a first look
@@ -290,37 +302,43 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
             out = difference(p) if slopes is None else np.asarray(slopes(p), dtype=np.float64) / unit
         return np.where(np.isfinite(out), out, 0.0)
 
-    limit = clip_limit(over(theta))
-    used, left, exact = 0, math.inf, False
+    def moves(p, j):
+        return np.full(len(p), True) if slopes is None else _moving(lean, p, j)  # (differences cannot tell)
+
+    limit, j = clip_limit(over(theta)), lean(theta)
+    used, left, exact, moving = 0, math.inf, False, moves(theta, j)
     for tolerance in (LOOSE, DIFFERENCED if slopes is None else TOLERANCE):
         # A law that did not settle at the first tolerance is mostly one that runs away (a logistic
         # without a top, an algebraic decay that imitates an exponential): it gets twice as long again.
         most = max_nfev - used if used == 0 else min(max_nfev - used, max(100, 2 * used))
         if most <= 0:
             break
-        s = _natural(lean(theta), theta)
+        s = _natural(j[:, moving], theta[moving])
         # SciPy's first step is as long as the constants it starts from. Starting values that are
         # small beside the data (a caller's 1.0*x + 1.0 for y of 1e9) would make it so short that the
         # sum of squares hardly falls, and the fit would end there. Each constant is counted from a
         # point at least one natural unit away.
-        start_at = theta / s
+        start_at = theta[moving] / s
         first = np.where(np.abs(start_at) >= 1.0, start_at, np.where(start_at < 0, -1.0, 1.0))
         here = theta
 
         def constants(u):
-            return here + (u - first) * s
+            p = here.copy()
+            p[moving] += (u - first) * s
+            return p
 
         kwargs = {}
         if bound is not None:
             here = np.clip(theta, -bound * (1 - 1e-9), bound * (1 - 1e-9))
-            kwargs["bounds"] = ((-bound - here) / s + first, (bound - here) / s + first)
+            kwargs["bounds"] = tuple((edge - here[moving]) / s + first for edge in (-bound, bound))
         with np.errstate(all="ignore"):
             solution = least_squares(lambda u: bounded(over(constants(u)), limit), first,
-                                     jac=lambda u: lean(constants(u)) * s, method="trf", x_scale="jac",
+                                     jac=lambda u: lean(constants(u))[:, moving] * s, method="trf", x_scale="jac",
                                      max_nfev=most, ftol=tolerance, xtol=tolerance, gtol=None, **kwargs)
         used += int(solution.nfev)
-        theta, r, j = constants(solution.x), solution.fun, solution.jac / s
-        left, step = _onto(j, r)
+        theta = constants(solution.x)
+        r, j = solution.fun, lean(theta)
+        left, step = _onto(j * moving, r)
         exact = _rounding(r, size / unit)
         # The sum of squares is flat at its least, so a tolerance on it leaves the constants right to
         # half as many digits. Full steps give the rest, while they bring the residuals down or the
@@ -331,7 +349,7 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
                     bound is not None and np.any(np.abs(there) >= bound)):
                 break
             r_there, j_there = bounded(over(there), limit), lean(there)
-            left_there, step_there = _onto(j_there, r_there)
+            left_there, step_there = _onto(j_there * moving, r_there)
             used += 1
             before, after = float(np.linalg.norm(r)), float(np.linalg.norm(r_there))
             if exact:  # a smaller change than this is rounding too
@@ -342,14 +360,17 @@ def minimise(residuals: Callable[[np.ndarray], np.ndarray], start: Sequence[floa
                 break
             theta, r, j, left, step = there, r_there, j_there, left_there, step_there
             exact = exact or _rounding(r, size / unit)
+        moving = moves(theta, j)
+        left = _onto(j * moving, r)[0]
         if exact or left <= _CLEAN:
             break
-    converged = exact or left <= CONVERGED
+    converged, at_limit = exact or left <= CONVERGED, not np.all(moving)
     if not converged:
         known, lost = limits(lean, theta, j, float(np.sqrt(np.mean(r * r))))
-        converged = lost.shape[1] > 0 and known.shape[1] > 0 and _onto(j @ known, r)[0] <= CONVERGED
+        converged = at_limit = lost.shape[1] > 0 and known.shape[1] > 0 and _onto(j @ known, r)[0] <= CONVERGED
     message = "converged" if converged else (NOT_CONVERGED if used >= max_nfev else STUCK)
-    return Solution(params=theta, converged=converged, left=left, slopes=j, evaluations=used, message=message)
+    return Solution(params=theta, converged=converged, left=left, slopes=j, evaluations=used, message=message,
+                    at_limit=at_limit)
 
 
 def _rounding(residuals: np.ndarray, size: float) -> bool:

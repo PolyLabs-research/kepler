@@ -678,10 +678,12 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int, screened: bool
     per = v / counts
     with np.errstate(all="ignore"):
         covariance = (influence * per[:, None]).T @ influence
+    unseen = np.flatnonzero(~(np.diag(covariance) > 0) | ~np.isfinite(np.diag(covariance)))
+    if len(unseen):  # at its limit: no setting moves it at all, or as good as none
+        covariance[unseen], covariance[:, unseen] = 0.0, 0.0
+        covariance[unseen, unseen] = np.diag(result.covariance)[unseen]
     if not np.all(np.isfinite(covariance)):  # a constant too large for its variance to be held
         result = dataclasses.replace(result, ill_conditioned=True)
-    unseen = np.flatnonzero(np.diag(covariance) <= 0)  # at its limit: no setting moves it at all
-    covariance[unseen, unseen] = np.diag(result.covariance)[unseen]
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     estimated = bool(b != 0.0)
     tried = _at_its_best(result, runs, per, max_nfev, screened, again=estimated)
