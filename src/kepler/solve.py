@@ -63,6 +63,7 @@ _TRIES = 64                # how many steps a walk has
 _MAKE_UP = 6               # how many the other constants have to make up for each
 _CLOSER = 4                # and how often one of those is taken shorter
 _FREE = 100.0              # times as much between the settings as at them: what a constant does that is not held
+_DECADES = 30              # how near to nothing a walk looks before a constant changes its sign
 EXACT = 1e-9               # residuals below this share of the data's size are taken for rounding
 LOOSE = 1e-8               # the first pass's tolerances, on the sum of squares and on the step
 TOLERANCE = 1e-15          # the second's: just above double precision's epsilon
@@ -263,7 +264,7 @@ def walk(apart: Callable[[np.ndarray], np.ndarray], lean: Callable[[np.ndarray],
             out = apart(there)
             return out, float(lengths(out[:, None])[0]) if np.all(np.isfinite(out)) else math.inf
 
-    def made_up(there):
+    def made_up(there, hold=hold):
         out, length = off(there)
         for _ in range(_MAKE_UP):
             if length <= HELD:
@@ -290,18 +291,35 @@ def walk(apart: Callable[[np.ndarray], np.ndarray], lean: Callable[[np.ndarray],
             there, out, length = closer, then, shorter
         return there if length <= HELD else None
 
+    def by_way_of(here, there):
+        """The constants on the way to where the j-th is nothing, if it changes its sign from the one to the other
+        (none if it does not): all the way there, or until another one has run away (the scale of an exponential does
+        as its rate goes to nothing, and what is left is a line: it is held by the size it has come to). None where the
+        curve is not as good on the way."""
+        out = []
+        while here[j] * there[j] < 0 and len(out) < _DECADES:
+            nearer = here.copy()
+            nearer[j] /= 10.0
+            here = made_up(nearer, hold / np.maximum(np.abs(here[rest]) / own[rest], 1.0))
+            if here is None:
+                return None
+            out.append(here)
+            if np.any((np.abs(here - params) > REACH * own)[rest]):
+                break
+        return out
+
     way, at, first, longer = [], params, abs(step), _LONGER
     for _ in range(_TRIES):
         there = at.copy()
         there[j] += step
         there = made_up(there)
         # (nor may it jump: a step written the other way round, its levels exchanged, is the same curve)
-        if there is None or made_up((at + there) / 2.0) is None:
+        if there is None or made_up((at + there) / 2.0) is None or (between := by_way_of(at, there)) is None:
             step, longer = step / 4.0, 2.0
             if abs(step) < max(0.02 * min(abs(at[j] - params[j]), abs(at[j])), 1e-3 * first):
                 break
             continue
-        way.append(there)
+        way += [*between, there]
         at, step = there, longer * step
         if np.any(np.abs(at - params) > REACH * own):
             break

@@ -406,6 +406,10 @@ class Inside:
     def outer(self, params: Sequence[float]) -> np.ndarray:
         return self._over(self._carry(np.array([float(v) for v in params]), -1.0))
 
+    def curves(self, inner: np.ndarray) -> "Curves":
+        """Curves of the law by their inner constants, a row each."""
+        return Curves(tuple(map(tuple, inner.tolist())), self.shifts, tuple(self._law[-1]))
+
     def turn(self, params: Sequence[float]) -> np.ndarray:
         """d outer / d inner at the outer constants `params`."""
         params, out = self._over(params), np.eye(len(params))
@@ -420,6 +424,25 @@ class Inside:
             for j in self._rates:
                 out[j] *= -1.0 / params[j] ** 2
         return out
+
+
+@dataclass(frozen=True)
+class Curves:
+    """Curves of one law by the constants that the solver has (`inner`, a row each, of an Inside about `shifts` that
+    leaves `leave` as they are), for what they are at other settings. An amplitude where x is 1 may be less than a
+    double holds, or more, and the curve is there all the same."""
+
+    inner: Tuple[Tuple[float, ...], ...] = ()
+    shifts: Tuple[float, ...] = ()
+    leave: Tuple[sympy.Symbol, ...] = ()
+
+    def at(self, param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variables: Sequence[sympy.Symbol],
+           cols: Sequence[np.ndarray]) -> List[np.ndarray]:
+        """What each of them is at the settings `cols`."""
+        if not self.inner:
+            return []
+        law = Inside(param_expr, symbols, variables, [np.ones(1)] * len(cols), leave=self.leave, shifts=self.shifts)
+        return [law.value_at(cols, one) for one in self.inner]
 
 
 def _taylor(k: int, shift: float) -> np.ndarray:

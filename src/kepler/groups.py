@@ -454,7 +454,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
                 and np.all(np.diag(covariance) > 0))  # or too small
     if not held:
         covariance = np.full_like(covariance, np.inf)
-        result = dataclasses.replace(result, loose=0, gaps=(), as_good=())
+        result = dataclasses.replace(result, loose=0, gaps=(), as_good=(), curves=())
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)),
               held and not result.ill_conditioned)]

@@ -56,6 +56,34 @@ def test_the_band_holds_the_curve_within_the_jump():
     assert np.sum(held) >= 27
 
 
+STEEP = np.array([1, 1.17, 1.36, 1.58, 1.84, 2.16, 2.51, 3.16, 3.98, 5.75, 6.31, 8.91])
+
+
+@pytest.mark.parametrize("unit", [1e-6, 1.0, 1e6])
+def test_a_steep_power_has_no_end_beyond_the_last_setting(unit):
+    """All of its rise lies between the last two settings, and as far as they say it may be steeper without end. The
+    curves that say so have an amplitude at x = 1 that no double holds: they were left out, and at 10 a true law was up
+    to a hundred errors off. A step has a top, and is known beyond it."""
+    x, at = unit * STEEP, unit * np.array([1.36, 8.91, 10.0])
+    y = noisy(np.log(2.0 + 3.0 * (x / x[-1]) ** 40), 0.015, 214)
+    f = fit("shifted_power", x, np.exp(y), sigma=0.015 * np.exp(y), space="log", absolute_sigma=True)
+    errors = np.sqrt(np.diag(predict_covariance(f, at)[1]))
+    assert not f.ill_conditioned and f.gaps and np.all(errors[:2] < 0.03) and errors[2] == np.inf
+    assert predict(f, at[2])[2] == np.inf
+    f = fit("logistic", x, noisy(step(x / unit, 5.0, 40.0, 5.0), 0.05, 206), sigma=0.05, absolute_sigma=True)
+    assert not f.ill_conditioned and f.gaps and np.sqrt(predict_covariance(f, at[2])[1][0, 0]) < 0.1
+
+
+@pytest.mark.parametrize("shared", [(), ("b",), ("a", "b"), ("c",)])
+def test_a_steep_power_in_groups_has_none_either(shared):
+    rows = [(STEEP, noisy(2.0 + 3.0 * (STEEP / STEEP[-1]) ** 40, 0.05, 209, group)) for group in (0, 1)]
+    f = fit_groups("shifted_power", *stacked(*rows), shared=shared, sigma=0.05, absolute_sigma=True)
+    assert not f.ill_conditioned
+    for group in f.groups:
+        errors = np.sqrt(np.diag(predict_covariance(f.fit_for(group), [1.36, 8.91, 10.0])[1]))
+        assert np.all(errors[:2] < 0.1) and errors[2] == np.inf
+
+
 def test_readings_and_their_means_tell_the_same():
     x = np.arange(10.0)
     for key in range(10):
@@ -262,6 +290,49 @@ def test_a_law_that_comes_with_one_start_is_looked_for_across_the_data(law, true
     assert f.rss <= best.rss * (1 + 1e-6)
     if law is OWN_STEP:  # a step up is one down with both signs changed: written with the sign that was given
         assert f.value("k") > 0
+
+
+OWN_SLOPE = Law("own_slope", "c + b*x + a/(1 + exp(-k*(x - m)))", ("c", "b", "a", "k", "m"), "a test",
+                lambda x=None, y=None: [1.0, 1.0, 1.0, 5.0, 5.0])
+OWN_GATE = Law("own_gate", "c + a/(1 + (m/x)**k)", ("c", "a", "k", "m"), "a test",
+               lambda x=None, y=None: [1.0, 1.0, 5.0, 5.0], positive_x=True)
+
+
+@pytest.mark.parametrize("law", [OWN_STEP, OWN_SLOPE, OWN_GATE], ids=lambda law: law.name)
+def test_a_jump_is_found_wherever_it_lies_and_is_not_one_the_other_way_round(law):
+    """Beside a slope, and with its place as a scale, it was looked for near the start alone, and one end in four was a
+    gentle step elsewhere that left a thousand times as much; or the better end was put aside, since it says nothing of
+    the steepness. And the curves as good as the fitted one held the same step with its levels exchanged and a
+    steepness below nothing, as if the data did not tell the levels."""
+    x, seen = np.arange(1.0, 11.0), 0
+    for key in range(24):
+        rng = np.random.default_rng([218, key])
+        at, height, slope = rng.uniform(2.05, 8.95), rng.choice([-2.0, 2.0]), rng.uniform(0.2, 1.5)
+        y = 5.0 + height * (x > at) + (slope * x if law is OWN_SLOPE else 0.0) + 0.03 * rng.standard_normal(10)
+        f = fit(law, x, y, sigma=0.03, absolute_sigma=True)
+        assert f.rss < 40
+        if f.ill_conditioned:
+            continue
+        seen += 1
+        k, a = f.param_names.index("k"), f.param_names.index("a")
+        assert not any(one[k] * f.params[k] < 0 and one[a] * f.params[a] < 0 for one in f.as_good)
+        named = f.message.partition("the data only bound ")[2].partition(":")[0].split(", ")
+        assert at < 3 or at > 8 or not {"c", "a", "b"} & set(named)
+        assert any(low <= at <= high for low, high in f.gaps)
+    assert seen >= 20
+
+
+@pytest.mark.parametrize("law", [OWN_SLOPE, OWN_GATE], ids=lambda law: law.name)
+def test_a_jump_of_counts_is_found_wherever_it_lies(law):
+    x = np.arange(1.0, 11.0)
+    for key in range(12):
+        rng = np.random.default_rng([219, key])
+        at, height, slope = rng.uniform(2.05, 8.95), rng.choice([-200.0, 200.0]), rng.uniform(12.0, 90.0)
+        level = 400.0 + height * (x > at) + (slope * x if law is OWN_SLOPE else 0.0)
+        true = [400.0, *([slope] if law is OWN_SLOPE else []), height, 80.0, np.floor(at) + 0.5]
+        counts = rng.poisson(level)
+        f, best = (fit(law, x, counts, likelihood="poisson", p0=p0) for p0 in (None, true))
+        assert f.neg2loglik < best.neg2loglik + 6.0
 
 
 def test_a_law_of_ones_own_written_about_a_setting_is_looked_for_as_well():
@@ -568,6 +639,43 @@ def test_what_a_group_was_measured_at_within_the_jump_of_another():
                 assert not f.ill_conditioned and (0, 4.0, 5.0) not in [tuple(gap) for gap in f.gaps]  # (b's 4.5)
                 later = {"b": summarise(np.repeat([8.0], 4), 8.0 + 0.1 * rng.standard_normal(4))}
                 assert heldout_test(f, later).p > 1e-3
+
+
+@pytest.mark.parametrize("y", ([12.09, 12.256, 10.26, 10.1], [12.09, 12.256, 10.242, 10.26],
+                               [10.1, 10.26, 12.256, 12.09]))
+def test_two_pairs_of_settings_do_not_say_how_a_decay_bends(y):
+    """It may be over at once, a straight line, or bent the other way, and its rate and scale anything between. By the
+    two ends alone the time constant was -0.12 +- 0.2, and by one side of the line y at 2.5 was known to 0.5."""
+    x = np.array([4.0, 4.01, 8.0, 8.01])
+    f = fit("relaxation", x, y, sigma=0.1, absolute_sigma=True)
+    assert not f.ill_conditioned and f.gaps == ((4.01, 8.0),)
+    assert all(f.error(name) > 1e4 * abs(f.value(name)) for name in ("c", "tau"))
+    there = np.array([2.5, 6.0, 10.5])
+    centre, cov = predict_covariance(f, there)
+    for tau in (-10.0, -1.0, 1.0, 2.5, 30.0):
+        columns = np.column_stack([np.ones(4), np.exp(-(x - 4.0) / tau)])
+        level, height = np.linalg.lstsq(columns, np.array(y), rcond=None)[0]
+        assert np.sum((columns @ [level, height] - y) ** 2) / 0.1 ** 2 < f.rss + 1.9 ** 2
+        curve = level + height * np.exp(-(there - 4.0) / tau)
+        assert np.all(np.abs(curve - centre) <= 1.96 * np.sqrt(np.diag(cov)))
+
+
+def test_a_small_group_that_may_bend_either_way_is_not_rejected():
+    """Three settings, two of them nearly one: the steepest curve that passes them is level before the first, the true
+    decay is not, and both are as good."""
+    x, sd = np.arange(1.0, 13.0), 0.2
+    true = {"a": (9.6, 10.0, 3.0), "b": (9.8, 12.0, 2.5)}
+    low = []
+    for key in range(6):
+        def runs(at, g, *more):
+            c, a, tau = true[g]
+            return summarise(np.repeat(at, 4), noisy(np.repeat(c + a * np.exp(-at / tau), 4), sd, 218, key, *more))
+
+        f = fit_group_runs("relaxation", {"a": runs(x, "a", 0), "b": runs(np.array([4.0, 4.01, 8.0]), "b", 1)})
+        if not f.ill_conditioned:
+            low.append(heldout_test(f, {"b": runs(np.array([2.5, 10.5]), "b", 2)}).p or 1.0)
+            assert abs(f.value("tau", "b") - 2.5) < 5.0 * f.error("tau", "b")
+    assert len(low) >= 4 and min(low) > 1e-3
 
 
 def test_a_group_at_its_limit_does_not_hide_that_another_leaves_its_jump_open():

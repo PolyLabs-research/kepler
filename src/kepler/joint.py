@@ -72,7 +72,7 @@ from kepler.fitting import (
 from kepler.laws import Law, get_law
 from kepler.likelihoods import Binomial, make
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.refine import Inside, about_the_middle
+from kepler.refine import Curves, Inside, about_the_middle
 from kepler.solve import least_sum, lengths, on_scale
 
 
@@ -118,6 +118,7 @@ class GroupFit:
     loose: int = 0
     gaps: Tuple[Tuple[Tuple[float, float], ...], ...] = ()
     as_good: Tuple[Tuple[float, ...], ...] = field(default=(), repr=False)
+    curves: Tuple[Curves, ...] = field(default=(), repr=False)  # (of each group)
 
     @property
     def n_constants(self) -> int:
@@ -160,7 +161,7 @@ class GroupFit:
             root = np.column_stack([in_columns(seen, many), lost[:, np.any(lost, axis=0)]])
             cov = root @ root.T
             if many < len(idx) or np.any(lost) or self.gaps[place]:
-                kept = dict(spread=root, loose=len(idx) - many, gaps=self.gaps[place],
+                kept = dict(spread=root, loose=len(idx) - many, gaps=self.gaps[place], curves=self.curves[place],
                             as_good=tuple(dict.fromkeys(tuple(one[i] for i in idx) for one in self.as_good)))
         return Fit(
             name=f"{self.name}[{group}]", formula=self.law.formula, expression=_with_values(expr, symbols, values),
@@ -426,6 +427,10 @@ class _Together:
     def outer(self, theta) -> np.ndarray:
         return self._each(theta, lambda law: law.outer)
 
+    def curves(self, inner: np.ndarray) -> Tuple[Curves, ...]:
+        """Curves by their inner constants, a row each: of each group."""
+        return tuple(law.curves(np.unique(inner[:, at], axis=0)) for law, at in zip(self.inside, self.index))
+
     def turn(self, theta) -> np.ndarray:
         """d outer / d inner at the outer constants `theta`."""
         out = np.eye(len(theta))
@@ -558,7 +563,8 @@ def _at_its_limit(told: Optional[Told], groups: Sequence[str]) -> Dict[str, Any]
     if told is None or told.others is None:
         return {}
     gaps = tuple(tuple((low, high) for g, low, high in told.gaps.tolist() if g == i) for i in range(len(groups)))
-    return dict(spread=told.root, loose=told.loose, gaps=gaps, as_good=tuple(map(tuple, told.others.tolist())))
+    return dict(spread=told.root, loose=told.loose, gaps=gaps, as_good=tuple(map(tuple, told.others.tolist())),
+                curves=told.curves)
 
 
 def _failed(common, start, message, likelihood, space, gaussian, sigma, absolute_sigma) -> GroupFit:
@@ -606,7 +612,7 @@ def judged_again(fit: GroupFit, x: np.ndarray, group: np.ndarray, target: np.nda
     before = Told(fit.spread, fit.loose, np.array(fit.as_good) if fit.as_good else None, np.array(gaps).reshape(-1, 3))
     was, now = (_only_bound(fit.param_names, one, fit.groups) for one in (before, told))
     message = fit.message.removesuffix(f"; {was}") if was else fit.message
-    kept = _at_its_limit(told, fit.groups) or dict(spread=None, loose=0, gaps=(), as_good=())
+    kept = _at_its_limit(told, fit.groups) or dict(spread=None, loose=0, gaps=(), as_good=(), curves=())
     return dataclasses.replace(fit, message=message + (f"; {now}" if now else ""), **kept)
 
 

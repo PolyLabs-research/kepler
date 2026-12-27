@@ -80,6 +80,7 @@ from kepler.laws import LAWS, Law
 from kepler.likelihoods import Binomial, Likelihood, make, rates_apart
 from kepler.mle import Model, maximise, next_to_nothing
 from kepler.refine import (
+    Curves,
     Inside,
     cancels,
     fitted_expression,
@@ -169,10 +170,12 @@ class Fit:
     # first n_constants - loose columns of `spread` are what they settle, and the others what each constant's
     # error is larger by); the stretches between two settings over which, for that, they do not say how the
     # curve goes, for a step between 4 and 5 may be anywhere there; and the constants of other curves
-    # that go through the settings as well as this one.
+    # that go through the settings as well as this one (those that can be written: all are in `curves`, as
+    # the solver has them).
     loose: int = 0
     gaps: Tuple[Tuple[float, float], ...] = ()
     as_good: Tuple[Tuple[float, ...], ...] = field(default=(), repr=False)
+    curves: Curves = field(default=Curves(), repr=False)
 
     @property
     def n_constants(self) -> int:
@@ -669,18 +672,17 @@ def _other_literals(law: Inside, start, y, weights, space, amiss, astray: bool) 
     two constants that it is not linear in at those literals, times one of a few factors, and the rest by least
     squares. The three best. Of more factors, and of either sign, where the literals led `astray`. `law` is the
     equation about where it is seen at its literals: a step's rate is changed there, and its place is not. Where that
-    is a constant of its own (x and it move together, and the law is the same) it goes across the data, and the three
-    best places are taken."""
+    is a constant of its own (_across) it goes across the data, and the three best places are taken."""
     at = linear_in(*law.written[:2])
     bent = [i for i in range(len(start)) if i not in at]
     if not at or not 1 <= len(bent) <= 2:
         return []
-    places = {i: across for i in bent if (across := _across(law, start, i, at)) is not None}
     # (in log space every y counts by its own size)
     count = weights / np.abs(y) if space == "log" else weights
     found = {}
     tried = [f * sign for f in _FACTORS for sign in (1.0, -1.0)] if astray else _FACTORS[:5]
     first = law.inner(start)
+    places = {i: across for i in bent if (across := _across(law, start, i, at, tried)) is not None}
     for many, values in enumerate(itertools.product(*(places.get(i, [first[i] * f for f in tried]) for i in bent))):
         p = first.copy()
         p[bent] = values
@@ -702,28 +704,42 @@ def _other_literals(law: Inside, start, y, weights, space, amiss, astray: bool) 
 _FACTORS = (1.0, 0.3, 3.0, 0.1, 10.0, 0.01, 100.0, 0.03, 30.0)
 
 
-def _across(law: Inside, start, i: int, linear: Sequence[int]) -> Optional[List[float]]:
+def _across(law: Inside, start, i: int, linear: Sequence[int], tried: Sequence[float]) -> Optional[List[float]]:
     """Where a constant of a law of one variable is a place in x: that of its start, and those of the settings, twenty
-    at most (a narrow peak is seen at one or two of them). It is one where x and it can move together and the law stays
-    the same, but for what the constants that it is `linear` in make up for (one of them may be its value at some x)."""
-    if len(law.shifts) or len(law.written[2]) != 1:
-        return None
+    at most (a narrow peak is seen at one or two of them); as the solver has it. It is one where x and it can move
+    together and the law stays the same, but for what the constants that it is `linear` in make up for (one of them may
+    be its value at some x). Or where the two can be multiplied by one number: a scale, of which the start times each of
+    the `tried` factors is looked at as well."""
     x = law.written[3][0]
-    here, far = np.asarray(start, dtype=float), float(np.ptp(x))
-    there = here.copy()
-    there[i] += far
-    with np.errstate(all="ignore"):
-        now, off = law.value(here), law.value_at([x + far], there) - law.value(here)
-        columns = law.slopes_at([x + far], there)[:, list(linear)]
-        columns = columns / np.where((size := lengths(columns)) > 0, size, 1.0)
-        if not (far > 0 and np.all(np.isfinite(off)) and np.all(np.isfinite(columns))):
-            return None
-        off = off - columns @ np.linalg.lstsq(columns, off, rcond=None)[0]
-    if np.any(np.abs(off) > 1e-9 * np.max(np.abs(now))):
+    if len(law.written[2]) != 1 or not np.ptp(x) > 0:
         return None
-    settings = np.unique(x)
-    some = np.unique(np.linspace(0, len(settings) - 1, min(len(settings), 20)).round().astype(int))
-    return [float(here[i]), *settings[some].tolist()]
+
+    def put(value):
+        there = np.asarray(start, dtype=float).copy()
+        there[i] = value
+        return law.inner(there)
+
+    def stays(settings, value):
+        there = put(value)
+        with np.errstate(all="ignore"):
+            now, off = law.value(first), law.value_at([settings], there) - law.value(first)
+            columns = law.slopes_at([settings], there)[:, list(linear)]
+            columns = columns / np.where((size := lengths(columns)) > 0, size, 1.0)
+            if not (np.all(np.isfinite(off)) and np.all(np.isfinite(columns))):
+                return False
+            off = off - columns @ np.linalg.lstsq(columns, off, rcond=None)[0]
+        return not np.any(np.abs(off) > 1e-9 * np.max(np.abs(now)))
+
+    def at(settings):
+        some = np.unique(np.linspace(0, len(settings) - 1, min(len(settings), 20)).round().astype(int))
+        return [float(put(v)[i]) for v in settings[some]]
+
+    first, far, own, settings = put(start[i]), float(np.ptp(x)), float(start[i]), np.unique(x)
+    if stays(x + far, own + far):
+        return [float(first[i]), *at(settings)]
+    if own and stays(2.0 * x, 2.0 * own):
+        return [*(float(first[i] * f) for f in tried), *at(settings[settings * own > 0])]
+    return None
 
 
 def _off_the_plateau(amiss: Callable[[np.ndarray], float], params: np.ndarray, nearer: float) -> Optional[np.ndarray]:
@@ -757,8 +773,9 @@ def search(plain, seen_from, target, weights, space, starts, max_nfev, others=No
     middle of the data, and as the caller wrote it; and from where one constant alone, taken up or down, does
     better. Two decays that end with one rate, and a relaxation that ran off to a straight line, are mostly
     found so. `others`: further starts, from the measure the fit goes by and whether that end is astray: refused,
-    at a limit, or worse than one constant value. An end that is not is left only for a better one that is not refused
-    either, and whose constants can be written with room for their errors."""
+    at a limit, or worse than one constant value. An end that is not is left for a better one that is not refused
+    either, and whose constants can be written with room for their errors; and for any that does better by the six
+    BIC points of `worth_it`, whatever is known of the constants there."""
     size, rounding, lost = data_size(target, weights), 1e-18 * len(target), []
 
     def left_by(law):
@@ -797,16 +814,22 @@ def search(plain, seen_from, target, weights, space, starts, max_nfev, others=No
         apart = sol.converged and condition_number(sol.slopes) <= TOLD_APART
         return left, 0 if not apart else 1 if sol.at_limit else 2, out, sol, law
 
-    def follow(ways, best=None):
+    def ends(ways):
         for law, start in ways:
             try:
-                one = attempt(law or seen_from(start), start, min(max_nfev, SECOND_TRY))
+                yield attempt(law or seen_from(start), start, min(max_nfev, SECOND_TRY))
             except Exception:  # scipy raises on a start that is not finite
                 continue
+
+    def pick(some, best=None):
+        for one in some:
             if best is None or one[0] < best[0] * (1.0 - 1e-6) or (one[0] <= best[0] * (1.0 + 1e-6) and (
                     one[1] > best[1] or one[3].converged > best[3].converged)):
                 best = one
         return best
+
+    def follow(ways, best=None):
+        return pick(ends(ways), best)
 
     def to_its_end(best):
         # A law that was cut off may look as if it were at its limit and be on its way still: two decays
@@ -835,8 +858,12 @@ def search(plain, seen_from, target, weights, space, starts, max_nfev, others=No
     if others is not None:
         astray = best[1] < 2 or best[0] > len(target)  # (one value for all leaves 1 a row)
         first = list(lost)
-        further = follow([(None, p) for p in others(lambda p: left_by(plain)(plain.inner(p)), astray)], best)
-        if further is not best and (astray or (further[1] > 0 and _writable(further[4], further[3].params))):
+        some = list(ends((None, p) for p in others(lambda p: left_by(plain)(plain.inner(p)), astray)))
+        further = pick([one for one in some if astray or (one[1] > 0 and _writable(one[4], one[3].params))], best)
+        # (a step on a slope, between two settings: it says nothing of its steepness, and the slope alone is told)
+        free = max(len(target) - len(starts[0]), 1)
+        further = pick([one for one in some if worth_it(further[0], one[0], rounding, free, 0, False)], further)
+        if further is not best:
             best = to_its_end(further)
         lost = lost if astray else first
     aside = min(lost, key=lambda one: one[0], default=best)
@@ -1074,12 +1101,14 @@ class Told:
     open how the curve goes that is of what they settle, and there are also: how many directions in the
     constants they say nothing of to first order (`loose`); the constants, a row each, of `others` that go
     through the settings as well as it does; and the `gaps` between two settings over which the data do not say how
-    the curve goes, a row each (in groups, each after the group's place)."""
+    the curve goes, a row each (in groups, each after the group's place). `curves`: those others as the solver has
+    them (in groups, of each)."""
 
     root: np.ndarray
     loose: int = 0
     others: Optional[np.ndarray] = None
     gaps: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    curves: Any = Curves()
 
     def beyond(self, params: np.ndarray) -> np.ndarray:
         """What the others, HELD errors away, add to the error of each constant; never more than leaves its
@@ -1102,7 +1131,7 @@ class Told:
             others = np.array([law.outer(one) for one in self.others]).reshape(-1, len(params))
             beyond = dataclasses.replace(told, others=others).beyond(np.asarray(params))
         return dataclasses.replace(told, root=np.column_stack([told.root, np.diag(beyond)[:, beyond > 0]]),
-                                   others=others[np.all(np.isfinite(others), axis=1)])
+                                   others=others[np.all(np.isfinite(others), axis=1)], curves=law.curves(self.others))
 
 
 def _judged(slopes, inner, s2: float, needed: Union[bool, np.ndarray], at: Optional[Settings] = None) -> Optional[Told]:
@@ -1301,7 +1330,9 @@ def _only_bound(symbols, told: Optional[Told], groups: Sequence[str] = ()) -> st
     if told is None or told.others is None:
         return ""
     known, beyond = told.root[:, : len(symbols) - told.loose], told.root[:, len(symbols) - told.loose:]
-    more = 1.0 if told.loose else 10.0  # (where to first order all are told, only those that it says nothing of)
+    # (a step's level is one of the constants that are told, though the others take it half as far again as its error
+    # by the slopes; and where to first order all are told, only those are named that it says nothing of)
+    more = 3.0 if told.loose else 10.0
     names = [str(s) for s, one in zip(symbols, lengths(beyond.T) > more * lengths(known.T)) if one]
     words = [f"the data only bound {', '.join(names)}: the curve is at its limit there"] if names else []
     where: Dict[str, List[str]] = {}
@@ -1341,7 +1372,7 @@ def _kept(told: Optional[Told]) -> Dict[str, Any]:
     if told is None:
         return {}
     return dict(spread=told.root, loose=told.loose, gaps=tuple((low, high) for low, high in told.gaps.tolist()),
-                as_good=() if told.others is None else tuple(map(tuple, told.others.tolist())))
+                as_good=() if told.others is None else tuple(map(tuple, told.others.tolist())), curves=told.curves)
 
 
 def _told_again(fit_result: Fit, told: Optional[Told]) -> Fit:
@@ -1530,17 +1561,18 @@ def climb(plain, seen_from, lik: Likelihood, starts, max_nfev, others=None):
             return False
         return True
 
-    def follow(ways, best=None):
-        for law, start in ways:
-            law = law or seen_from(start)
-            sol = attempt(law, start, min(max_nfev, SECOND_TRY))
-            if not written(law, sol):
-                continue
+    def pick(some, best=None):
+        for law, sol in some:
             nearer = 0.0 if best is None else next_to_nothing(lik, best[1].nll)
             if best is None or sol.nll < best[1].nll - nearer or (
                     _settled(sol) > _settled(best[1]) and sol.nll < best[1].nll + nearer):
                 best = law, sol
         return best
+
+    def follow(ways, best=None):
+        laws = ((law or seen_from(start), start) for law, start in ways)
+        some = ((law, attempt(law, start, min(max_nfev, SECOND_TRY))) for law, start in laws)
+        return pick((one for one in some if written(*one)), best)
 
     best = follow((None, p) for p in starts)
     if (best is None or _settled(best[1]) < 2) and plain.shifts:
@@ -1564,9 +1596,11 @@ def climb(plain, seen_from, lik: Likelihood, starts, max_nfev, others=None):
     if others is not None:
         astray = _settled(sol) < 2 or sol.nll > _null_nll(lik)
         ways = others(lambda p: unlikely(plain, sol.extra)(plain.inner(p)), astray)
-        further = follow([(None, p) for p in ways], (law, sol))
-        if astray or _settled(further[1]) == 2:
-            law, sol = further
+        some = [one for p in ways if (one := follow([(None, p)])) is not None]
+        law, sol = pick([one for one in some if astray or _settled(one[1]) == 2], (law, sol))
+        most = 2.0 * sol.nll
+        law, sol = pick([one for one in some if worth_it(most, 2.0 * one[1].nll, 0.0, len(lik), 0, True)],
+                        (law, sol))  # (as in search)
     aside = min(lost, key=lambda one: one[1].nll, default=(law, sol))
     if aside[1].nll < sol.nll - CLEARLY * len(lik) - next_to_nothing(lik, sol.nll):
         return *aside, False
@@ -1856,10 +1890,25 @@ def _of_itself(fit_result: Fit, g: np.ndarray, sd: np.ndarray) -> np.ndarray:
         return wide & (np.einsum("ij,jk,ik->i", way, held, way) > WIDE ** 2)
 
 
+def as_good_at(fit_result: Fit, x: XData) -> np.ndarray:
+    """The curves that go through the settings as well as a law at its limit does (Fit.curves), at `x` on its link
+    scale, a row each; none for any other law."""
+    cols, _ = _prediction_columns(fit_result, x)
+    with np.errstate(all="ignore"):
+        out = [_linked(fit_result, there) for there in _others(fit_result, cols)]
+    return np.array(out).reshape(-1, len(cols[0]))
+
+
+def _others(fit_result: Fit, cols: Sequence[np.ndarray]) -> List[np.ndarray]:
+    """What each of those curves is at the settings `cols`."""
+    return fit_result.curves.at(fit_result.param_expression, fit_result.param_symbols,
+                                _variable_symbols(fit_result.variables), cols)
+
+
 def loose_errors(fit_result: Fit, cols: Sequence[np.ndarray], g: np.ndarray) -> np.ndarray:
     """How much larger the error of a law at its limit is at each place, on its link scale, than the directions in
     its constants that the data settle make it (`g` being its gradient there): as large as the curves that go through
-    the settings as well as it does (Fit.as_good) are apart there, and infinite between two settings over which
+    the settings as well as it does (Fit.curves) are apart there, and infinite between two settings over which
     the data do not say how the curve goes (Fit.gaps). None of that can be told from the slopes: a step a hundred
     times too sharp has none on either side of where it happens to stand. For a rate that is next to nothing by one
     of the curves and not by the other it is more than WIDE, and so many times the rate that it comes to how far they
@@ -1875,8 +1924,7 @@ def loose_errors(fit_result: Fit, cols: Sequence[np.ndarray], g: np.ndarray) -> 
         centre = _linked(fit_result, here)
         tallied = fit_result.likelihood in ("binomial", "poisson")
         slope = rate_of(fit_result.likelihood == "binomial", centre)[1] if tallied else None
-        for one in fit_result.as_good:
-            there = value(cols, list(one))
+        for there in _others(fit_result, cols):
             apart = np.abs(_linked(fit_result, there) - centre) / HELD
             if slope is not None:
                 apart = np.where(apart > WIDE, np.fmax(np.abs(there - here) / slope / HELD, 1.01 * WIDE), apart)
