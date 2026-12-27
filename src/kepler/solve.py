@@ -38,13 +38,15 @@ What was found is judged without units as well, and the same for every fit:
                   settled all the same, and so are the law's other constants. Such a constant, or a
                   direction in which some go together (with one setting on the edge of the step its
                   steepness times the distance to it is known, and neither of the two), is left out
-                  of the three questions above, and has an error far larger than itself (`limits`).
+                  of the three questions above (`limits`). How far it may be off is found by going
+                  there: a constant moves away from its value, either way, for as long as the rows
+                  could not tell the curve from the fitted one, and the others make up for it (`walk`).
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -53,6 +55,14 @@ CONVERGED = 1e-3
 TOLD_APART = 1e6
 REACH = 1e6
 SETTLED = 1e-2             # of a row's error: what a curve at its limit still moves by
+GONE = 1e-2                # of a slope: what is left of it where it falls to nothing (out_of_reach)
+HELD = 1.9                 # of one row's errors: how far apart two curves are, over all rows, that pass for one: a
+                           # 95% interval, 1.96 errors either way, is to take in all that is as good
+_LONGER = 8.0              # how much longer each step of a walk is than the one before
+_TRIES = 64                # how many steps a walk has
+_MAKE_UP = 6               # how many the other constants have to make up for each
+_CLOSER = 4                # and how often one of those is taken shorter
+_FREE = 100.0              # times as much between the settings as at them: what a constant does that is not held
 EXACT = 1e-9               # residuals below this share of the data's size are taken for rounding
 LOOSE = 1e-8               # the first pass's tolerances, on the sum of squares and on the step
 TOLERANCE = 1e-15          # the second's: just above double precision's epsilon
@@ -180,7 +190,8 @@ def _onto(slopes: np.ndarray, residuals: np.ndarray) -> Tuple[float, np.ndarray]
     u, s, vt = np.linalg.svd(slopes / size, full_matrices=False)
     keep = s > np.finfo(float).eps * max(slopes.shape) * s[0]
     along = u[:, keep].T @ (r / whole)
-    return float(np.linalg.norm(along)), -(vt[keep].T @ (along / s[keep])) * whole / size
+    with np.errstate(all="ignore"):
+        return float(np.linalg.norm(along)), -(vt[keep].T @ (along / s[keep])) * whole / size
 
 
 def settled(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here: np.ndarray,
@@ -194,11 +205,16 @@ def settled(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here
         relative = float(np.max(np.abs(direction[some] / params[some]), initial=0.0))
         own = here @ direction
         length = float(lengths(own[:, None])[0])
-        if not (0 < relative < math.inf and math.isfinite(length)):
+        if not (relative < math.inf and math.isfinite(length)):
             return False
-        step = 1e-5 / relative
-        there = np.asarray(slopes(params + step * direction), dtype=np.float64) @ direction
-        bend = float(lengths((there - own)[:, None])[0]) / step
+        # (where all that move are 0, and have no size of their own: the longest step that the slope is
+        # about the same after)
+        for step in [1e-5 / relative] if relative > 0 else 10.0 ** -np.arange(13.0):
+            there = np.asarray(slopes(params + step * direction), dtype=np.float64) @ direction
+            change = float(lengths((there - own)[:, None])[0])
+            if relative > 0 or change <= 0.1 * length:
+                break
+        bend = change / step
         return bool(length == 0 or (bend > 0 and length / bend <= SETTLED * error / length))
 
 
@@ -228,6 +244,68 @@ def limits(slopes: Callable[[np.ndarray], np.ndarray], params: np.ndarray, here:
                 return none
             lost.append(along[:, many - 1])
     return none
+
+
+def walk(apart: Callable[[np.ndarray], np.ndarray], lean: Callable[[np.ndarray], np.ndarray], params: np.ndarray,
+         j: int, step: float, own: np.ndarray) -> List[np.ndarray]:
+    """The constants on the way as the j-th leaves its value in `params`, by `step` (up or down) at first, and
+    _LONGER times as far each time, while the others make up for it: for as long as the curve is within HELD
+    errors of the fitted one over all settings, or until some constant has gone REACH times its own size (`own`).
+    A step that has moved past the only setting to see its top is as good a law there with a top as much higher.
+    `apart`: how far the curve is from the fitted one at each setting, in errors; `lean`: its slopes there, a row
+    each, and then those at places between the settings: a constant that does next to nothing at the settings beside
+    what it does there has nothing to make up with."""
+    rest = np.arange(len(params)) != j
+    hold = np.diag(1.0 / (_FREE * own))[:, rest]
+
+    def off(there):
+        with np.errstate(all="ignore"):
+            out = apart(there)
+            return out, float(lengths(out[:, None])[0]) if np.all(np.isfinite(out)) else math.inf
+
+    def made_up(there):
+        out, length = off(there)
+        for _ in range(_MAKE_UP):
+            if length <= HELD:
+                return there
+            if not length < math.inf or not np.any(rest):
+                return None
+            with np.errstate(all="ignore"):
+                slopes = lean(there)[:, rest]
+                slopes[len(out):] /= _FREE
+            if not np.all(np.isfinite(slopes[: len(out)])):
+                return None
+            slopes = np.vstack([np.where(np.isfinite(slopes), slopes, 0.0), hold])
+            size = lengths(slopes)
+            back = np.linalg.lstsq(slopes / size, np.append(out, np.zeros(len(slopes) - len(out))), rcond=None)[0]
+            for _ in range(_CLOSER):
+                closer = there.copy()
+                closer[rest] -= back / size
+                then, shorter = off(closer)
+                if shorter <= max(0.9 * length, HELD):
+                    break
+                back = back / 4.0
+            else:
+                return None
+            there, out, length = closer, then, shorter
+        return there if length <= HELD else None
+
+    way, at, first, longer = [], params, abs(step), _LONGER
+    for _ in range(_TRIES):
+        there = at.copy()
+        there[j] += step
+        there = made_up(there)
+        # (nor may it jump: a step written the other way round, its levels exchanged, is the same curve)
+        if there is None or made_up((at + there) / 2.0) is None:
+            step, longer = step / 4.0, 2.0
+            if abs(step) < max(0.02 * min(abs(at[j] - params[j]), abs(at[j])), 1e-3 * first):
+                break
+            continue
+        way.append(there)
+        at, step = there, longer * step
+        if np.any(np.abs(at - params) > REACH * own):
+            break
+    return way
 
 
 def _natural(slopes: np.ndarray, params: np.ndarray) -> np.ndarray:
@@ -428,11 +506,13 @@ def covariance(slopes: np.ndarray, variance: float) -> Tuple[np.ndarray, bool]:
 
 
 def out_of_reach(slopes: Callable[[np.ndarray], np.ndarray], params: Sequence[float],
-                 errors: Sequence[float]) -> bool:
+                 errors: Sequence[float], margin: Union[float, Sequence[float]] = 0.0) -> bool:
     """Whether some constant's error says nothing (module docstring): within a millionth of it the
-    law's slope in that constant changes by more than itself. Asked only of a constant whose error is
-    larger than it is; one that the law is linear in always passes."""
+    law's slope in that constant changes by more than itself, or (`margin`, for each constant) by all but
+    that share of it: at a limit it falls to nothing. Asked only of a constant whose error is larger than
+    it is; one that the law is linear in always passes."""
     params = np.asarray(params, dtype=np.float64)
+    margin = np.broadcast_to(np.asarray(margin, dtype=np.float64), params.shape)
     here = None
     for j, error in enumerate(errors):
         if not math.isfinite(error) or error <= abs(params[j]):
@@ -446,6 +526,6 @@ def out_of_reach(slopes: Callable[[np.ndarray], np.ndarray], params: Sequence[fl
                 column = np.asarray(slopes(there), dtype=np.float64)[:, j]
                 if not np.all(np.isfinite(column)):
                     return True
-                if float(lengths((column - here[:, j])[:, None])[0]) > own:
+                if float(lengths((column - here[:, j])[:, None])[0]) > own * (1.0 - margin[j]):
                     return True
     return False

@@ -131,10 +131,13 @@ def bic_from(neg2loglik: float, n: int, k: int) -> float:
 
 def _overdispersion(fits: Sequence[Any]) -> float:
     """The shared factor c (module docstring): 1 unless every fit has known, inflatable errors.
-    For counts (binomial, Poisson) `rss` is the deviance, so c is the quasi-likelihood's."""
+    For counts (binomial, Poisson) `rss` is the deviance, so c is the quasi-likelihood's, for each degree
+    of freedom of the rows that can scatter (Fit.error_scale)."""
     if not fits or not all(getattr(f, "inflate", False) for f in fits):
         return 1.0
-    reduced = [f.rss / f.dof for f in fits if f.success and f.dof > 0 and _finite(f.rss)]
+    counts = [getattr(f, "likelihood", "gaussian") != "gaussian" and _finite(f.error_scale) for f in fits]
+    reduced = [f.error_scale if one else f.rss / f.dof for f, one in zip(fits, counts)
+               if f.success and f.dof > 0 and _finite(f.rss)]
     return max(1.0, min(reduced)) if reduced else 1.0
 
 

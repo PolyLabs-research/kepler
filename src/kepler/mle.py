@@ -16,8 +16,8 @@ depends on the unit of x, of a time or of an exposure:
    judged as kepler.solve judges a least-squares fit: where the information is singular (its
    smallest eigenvalue, after scaling to unit diagonal, below 1e-12 of its largest, the square of
    solve.TOLD_APART), or a constant's error says nothing (solve.out_of_reach), some constant is not
-   identifiable from these data, and `singular` says so; the covariance is infinite in the first
-   case.
+   identifiable from these data, or the law is at its limit in it (kepler.fitting asks which), and
+   `singular` says so; the covariance is infinite in the first case.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from kepler.likelihoods import Likelihood
-from kepler.solve import TOLD_APART, lengths, out_of_reach
+from kepler.solve import GONE, TOLD_APART, lengths, out_of_reach
 
 SINGULAR = 1.0 / TOLD_APART ** 2
 _STEP = 1e-4  # of a constant's natural unit, for the information by differences
@@ -54,13 +54,22 @@ class Solution:
     message: str
 
 
+def next_to_nothing(lik: Likelihood, nll: float) -> float:
+    """By how much two values of -ln L may differ and be the same: a millionth of one for each row (and not
+    for each of the million trials that may lie behind it), and what rounding does to the sum."""
+    return 1e-6 * max(len(lik), 1) + (_ROUNDING * abs(nll) if math.isfinite(nll) else 0.0)
+
+
+_ROUNDING = 1e-15
+
+
 class _Objective:
     """-ln L and its gradient over (law constants, nuisance constants), each in its natural unit
     `sizes`: u = theta / sizes."""
 
     def __init__(self, model: Model, lik: Likelihood, k: int):
         self.model, self.lik, self.k = model, lik, k
-        self.rows = max(float(lik.n_obs), 1.0)
+        self.rows = max(float(len(lik)), 1.0)
         self.sizes = np.ones(k + len(lik.extra_names))
 
     def rescale(self, theta: np.ndarray) -> np.ndarray:
@@ -138,38 +147,50 @@ def _bfgs(obj: _Objective, u0: np.ndarray, max_iter: int) -> np.ndarray:
 
 
 def _newton(obj: _Objective, u: np.ndarray, iterations: int = 200) -> Tuple[np.ndarray, bool]:
+    """Damped Newton steps from u: (where they end, whether that is a peak: whether a whole step from there
+    has next to nothing to gain)."""
     value, grad = obj(u)
     if grad is None:
         return u, False
-    damping = 1e-6
-    for _ in range(iterations):
+
+    def step_from(u, grad, damping):
         info = obj.information(u)
         if info is None:
-            return u, False
+            return None
         diag = np.maximum(np.abs(np.diag(info)), 1e-300)
         try:
-            step = np.linalg.solve(info + damping * np.diag(diag), -grad)
+            return np.linalg.solve(info + damping * np.diag(diag), -grad)
         except np.linalg.LinAlgError:
-            damping *= 10.0
-            if damping > 1e12:
-                return u, False
-            continue
-        decrement = float(-grad @ step)
-        if 0 <= decrement < 1e-14 * obj.rows:
+            return np.full(len(u), np.nan)
+
+    damping, idle = 1e-6, 0
+    for _ in range(iterations):
+        step = step_from(u, grad, damping)
+        if step is None:
+            return u, False
+        noise = _ROUNDING * abs(value)
+        if 0 <= float(-grad @ step) < 1e-14 * obj.rows + (noise if damping <= 1e-6 else 0.0):
             return u, True
         new = u + step
         new_value, new_grad = obj(new)
-        if new_grad is not None and new_value <= value:
-            done = value - new_value <= 1e-13 * obj.rows
+        idle = 0 if new_grad is not None and new_value < value - noise else idle + 1
+        if new_grad is not None and new_value <= value + noise:
+            done = value - new_value <= 1e-13 * obj.rows + noise
             u, value, grad = new, new_value, new_grad
             damping = max(damping / 10.0, 1e-12)
             if done and np.all(np.abs(step) <= 1e-6):
                 return u, True
         else:
             damping *= 10.0
-            if damping > 1e12:
-                return u, bool(np.max(np.abs(grad)) < 1e-6 * obj.rows)
-    return u, False
+        if damping > 1e12 or idle >= _IDLE:
+            break
+    step = step_from(u, grad, 1e-6)
+    # (much less than would matter: along a valley without an end many such steps add up)
+    return u, step is not None and bool(
+        0 <= float(-grad @ step) < 1e-10 * obj.rows + 100.0 * _ROUNDING * abs(value))
+
+
+_IDLE = 20  # steps that gain nothing: so many it takes from the least damping to the most
 
 
 def _invert(info: Optional[np.ndarray], m: int) -> Tuple[np.ndarray, bool]:
@@ -217,7 +238,7 @@ def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
         other, other_ok = finish(res.x * obj.sizes)
         obj.sizes = np.ones(len(theta0))
         here, there = obj(theta)[0], obj(other)[0]
-        tol = 1e-9 * obj.rows
+        tol = 1e-3 * next_to_nothing(lik, here)
         if there < here - tol or (other_ok and there <= here + tol):
             theta, converged = other, other_ok
     u = obj.rescale(theta)
@@ -229,6 +250,7 @@ def maximise(model: Model, lik: Likelihood, p0: Sequence[float],
     if not np.all(np.isfinite(cov)) or np.any(np.diag(cov) <= 0):
         cov, singular = np.full_like(cov, np.inf), True
     elif k:
-        singular = singular or out_of_reach(lambda p: obj.slopes(p, theta[:k], theta[k:]), theta[:k], errors)
+        singular = singular or out_of_reach(lambda p: obj.slopes(p, theta[:k], theta[k:]), theta[:k], errors,
+                                            0.0 if len(theta) > k else GONE)
     message = "converged" if converged else "stopped before converging"
     return Solution(theta[:k], theta[k:], float(value), cov, singular, converged, message)

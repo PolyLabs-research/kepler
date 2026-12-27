@@ -47,6 +47,8 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   (constant, logarithmic, linear, power, exponential, exponential_area, logistic,
   shifted_power, and the probability laws below), a `Law`, or an equation whose Float literals
   are the constants (`"20.0*x**0.5"`). A zero literal is refused: SymPy drops `0.0 + x` to `x`.
+  An equation, or a `Law` that comes with one start only, is followed from its own numbers and a
+  few beside them, so write numbers that suit the data; a law asked for by name finds its own.
 - `rank(fits, n, occam_window=6.0, min_r2=0.5)` is the rule `GalileoTools.discover_best` uses,
   now shared code. It refuses to compare fits of different data, weights or spaces.
 - `predict(fit, x, level=0.95)` returns the curve and its confidence band. A held-out
@@ -60,7 +62,10 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
 
 The same measurements in metres and in nanometres get the same answer: the same law first, the same
 curve, bands and p, and constants that differ by the change of unit alone (`benchmark/units.py`: ten
-units, x and y times anything from 1e-19 to 1e19). Give x and y in whatever unit they come in.
+units, x times anything from 1e-15 to 1e15 and y from 1e-19 to 1e19). Give x and y in whatever unit they
+come in. Where x is counted from is another matter: a decay's amplitude belongs to x = 0, and with
+calendar years as x and a time constant of two years no computer number holds it. Such a fit fails, and
+says to give x from nearer the data.
 
 What a fit says of its own constants does not depend on the unit either (`kepler.solve`):
 
@@ -69,9 +74,21 @@ What a fit says of its own constants does not depend on the unit either (`kepler
   constant's error is so large that the curve's slope says nothing at that distance.
 - A curve at its limit is not refused for that. A step sharper than the settings are apart fits the
   better the sharper it is, for ever, and a decay that is over before the second setting the faster.
-  The curve and the other constants are settled all the same: the message says which constants the data
-  only bound ("the data only bound k, x0: the curve is at its limit there"), and their errors are far
-  larger than themselves.
+  The curve and the other constants are settled all the same. The message says which constants the data
+  only bound, and between which settings they do not say how the curve goes ("the data only bound k, x0:
+  the curve is at its limit there; the data do not say how it goes between 4 and 5"). Their errors are as wide
+  as the data leave them: that of a step's place up to about the distance between two settings, that of its
+  steepness far larger than the steepness itself. The confidence band has no end between those settings
+  (`f.gaps`), and new runs there are left out of the held-out test, which says so. This is looked for in
+  laws of one variable. With several, such a fit is nearly always refused, and the message says that its
+  constants cannot be told apart.
+- How far such a constant may be off is found by going there. It is moved away from its value, the others
+  following, for as long as the curve passes the settings as well as the best one does, and the errors and
+  the band take in every curve on the way. That is also done where one setting has just caught the edge of a
+  step, if the curves on the way part by more than three errors between two settings or never end: there is a
+  best fit then, but the slopes at it give errors that are far too small. Where the noise is a tenth of the
+  step or more they often part by less. The errors are then those of the slopes at the best fit, and the step
+  may be far sharper than the error of its steepness says.
 - When a law that was refused fits better than the winner by more than the Occam window, `rank` says so
   in its note, and `confident` is False.
 

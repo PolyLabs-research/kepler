@@ -19,7 +19,8 @@ Seeded: the same call gives the same numbers. The mean curve is fitted with each
 by its standard error over replicates (floored at a tenth of the median, so that points every
 replicate agrees on, such as a shared starting density, do not take infinite weight). The constants'
 covariance is the one that gives the law's curve the spread of the resampled curves where it was
-measured; their intervals are percentiles of the resampled constants themselves.
+measured; their intervals are percentiles of the resampled constants themselves. Of a law at its limit
+(kepler.fitting) both also take in the other curves that go through the mean curve's points as well.
 """
 from __future__ import annotations
 
@@ -31,7 +32,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from kepler.fitting import Fit, _jsonable, _on_link, fit
+from kepler.fitting import Fit, _jsonable, _on_link, at_its_limit, directions, fit, fitted_again, from_influence
+from kepler.fitting import intervals as _intervals
 from kepler.laws import Law
 from kepler.ranking import OCCAM_WINDOW, Ranking, rank
 from kepler.runs import ALIKE
@@ -60,11 +62,11 @@ def _mean_and_error(Y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     return mean, np.maximum(sem, floor)
 
 
-def _covariance_of_the_curve(base: Fit, x: np.ndarray, samples: np.ndarray) -> np.ndarray:
+def _covariance_of_the_curve(base: Fit, x: np.ndarray, samples: np.ndarray):
     """The covariance of the constants that gives the law, about its fit, the spread that the
-    resampled curves have at the settings. The constants' own spread would not: a power law's
-    amplitude is its value where x is 1, and far from there it is large and bent, in step with the
-    exponent's."""
+    resampled curves have at the settings; and its root, as kepler.fitting.from_influence gives it. The
+    constants' own spread would not: a power law's amplitude is its value where x is 1, and far from there it
+    is large and bent, in step with the exponent's."""
     curves = []
     for params in samples:
         _, link, _ = _on_link(dataclasses.replace(base, params=tuple(params)), [x])
@@ -72,13 +74,16 @@ def _covariance_of_the_curve(base: Fit, x: np.ndarray, samples: np.ndarray) -> n
     curves = np.asarray(curves)
     curves = curves[np.all(np.isfinite(curves), axis=1)]
     _, _, g = _on_link(base, [x])
+    if len(curves) < 2 or not np.all(np.isfinite(g)):
+        return np.full((g.shape[1],) * 2, np.inf), None
+    seen, lost = directions(base)
+    seen = np.eye(g.shape[1]) if seen is None else seen
+    g = g @ seen
     size = lengths(g)
     size = np.where(np.isfinite(size) & (size > 0), size, 1.0)
-    if len(curves) < 2 or not np.all(np.isfinite(g)):
-        return np.full((g.shape[1],) * 2, np.inf)
-    back = np.linalg.pinv(g / size) / size[:, None]
-    root = back @ (curves - curves.mean(axis=0)).T / math.sqrt(len(curves) - 1)
-    return root @ root.T
+    back = seen @ (np.linalg.pinv(g / size) / size[:, None])
+    moved = (curves - curves.mean(axis=0)) @ back.T
+    return from_influence(moved, np.full(len(curves), 1.0 / (len(curves) - 1)), lost, base.loose)
 
 
 @dataclass(eq=False)
@@ -137,15 +142,15 @@ def fit_replicates(
     for _ in range(resamples):
         m, e = _mean_and_error(_resample(Y_arr, rng))
         try:
-            f = fit(skeleton, x_arr, m, sigma=e, space=space, p0=base.params)
+            f = fitted_again(base, x_arr, m, e)
         except ValueError:
             continue
         if f.success and np.all(np.isfinite(f.params)):
             draws.append(f.params)
     samples = np.asarray(draws, dtype=np.float64).reshape(-1, base.n_constants)
-    k = base.n_constants
+    k, root = base.n_constants, None
     if len(samples) >= max(10, 2 * k):
-        cov = _covariance_of_the_curve(base, x_arr, samples)
+        cov, root = _covariance_of_the_curve(base, x_arr, samples)
         tail = (1.0 - level) / 2.0 * 100.0
         low, high = np.percentile(samples, [tail, 100.0 - tail], axis=0)
         intervals = {p: (float(lo), float(hi)) for p, lo, hi in zip(base.param_names, low, high)}
@@ -155,7 +160,11 @@ def fit_replicates(
         intervals = {}
         message = f"{base.message}; too few resamples could be fitted ({len(samples)}) for error bars"
     stderr = tuple(float(math.sqrt(v)) if v >= 0 else math.nan for v in np.diag(cov))
-    boot = dataclasses.replace(base, covariance=cov, stderr=stderr, message=message, error_scale=math.nan)
+    boot = dataclasses.replace(base, covariance=cov, stderr=stderr, message=message, error_scale=math.nan,
+                               spread=base.spread if root is None else root)
+    if intervals and at_its_limit(boot):
+        intervals = {p: (min(lo, intervals[p][0]), max(hi, intervals[p][1]))
+                     for p, (lo, hi) in _intervals(boot, level).items()}
     return ReplicateFit(boot, Y_arr.shape[0], len(samples), base.stderr, intervals, level, samples)
 
 
@@ -189,17 +198,14 @@ def compare_replicates(
     mean, err = _mean_and_error(Y_arr)
     full = [fit(law, x_arr, mean, sigma=err, space=space) for law in laws]
     ranking = rank(full, occam_window=occam_window)
-    starts = {f.name: f.params if f.success else None for f in full}
     rng = np.random.default_rng(seed)
     wins: Counter = Counter()
     for _ in range(resamples):
         m, e = _mean_and_error(_resample(Y_arr, rng))
         fits: List[Fit] = []
         for law, f0 in zip(laws, full):
-            start = starts[f0.name]
             try:
-                fits.append(fit(law, x_arr, m, sigma=e, space=space, p0=start) if start is not None
-                            else fit(law, x_arr, m, sigma=e, space=space))
+                fits.append(fitted_again(f0, x_arr, m, e) if f0.success else fit(law, x_arr, m, sigma=e, space=space))
             except ValueError:
                 fits.append(fit(law, x_arr, m, sigma=e, space=space))
         r = rank(fits, occam_window=occam_window)

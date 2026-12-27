@@ -44,7 +44,8 @@ it follows F(q, nu) exactly when the law is linear in its constants on the fit s
 is then the textbook one. For varying scatter its p comes from simulating the procedure (each
 setting's mean and variance estimate drawn, the variance function fitted again, the statistic
 computed again). Unlike a test on the fitted constants themselves, it does not depend on how
-the law is written (an amplitude or its logarithm).
+the law is written (an amplitude or its logarithm). Of groups that each jump between the same two settings
+(a law at its limit, kepler.fitting) a tie on where they do so takes nothing away: it is not counted in q.
 
 Which pattern? As kepler.compare_sharing: every pattern's BIC with the variances above (the
 same for every pattern), and the pattern with the fewest constants within the Occam window of
@@ -102,11 +103,13 @@ import numpy as np
 import sympy
 from scipy import stats
 
-from kepler.fitting import _influence, _on_link, _proportional, information
-from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups
+from kepler.fitting import (_influence, _on_link, _proportional, at_its_limit, directions, from_influence, information,
+                            loose_errors)
+from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups, judged_again, tied_away
 from kepler.laws import X, Law, get_law
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.runs import NOT_SOUND, SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _least, _seed, heldout_statistic
+from kepler.runs import (NOT_SOUND, SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _least, _seed, heldout_statistic,
+                         not_said, over_its_errors, without_the_open)
 
 SCATTER = ("pooled", "varying")
 
@@ -437,17 +440,21 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(jac))):
         return dataclasses.replace(result, success=False,
                                    message="the fitted law is not finite at every setting")
-    influence = _influence(jac, stack.counts)
     z = _covariate(stack.space, stack.centre)
     X, zbar, names = _variance_design(scatter, stack.index, z, stack.nu, len(stack.groups))
     slope = names[-1] == "power"
     beta = _variance_solve(stack.s2, X, stack.nu, slope)
     per = np.exp(X @ beta) / stack.counts
-    with np.errstate(all="ignore"):
-        covariance = (influence * per[:, None]).T @ influence
-    held = bool(np.all(np.isfinite(covariance)) and np.all(np.diag(covariance) > 0))  # or too small
+    if scatter == "varying":
+        result = judged_again(result, stack.x, stack.index, stack.centre, per)
+    seen, lost = directions(result)
+    influence = _influence(jac, stack.counts, seen)
+    covariance, root = from_influence(influence, per, lost, result.loose)
+    held = bool(np.all(np.isfinite(result.covariance)) and np.all(np.isfinite(covariance))
+                and np.all(np.diag(covariance) > 0))  # or too small
     if not held:
         covariance = np.full_like(covariance, np.inf)
+        result = dataclasses.replace(result, loose=0, gaps=(), as_good=())
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)),
               held and not result.ill_conditioned)]
@@ -473,7 +480,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     if scatter == "varying":
         design.update(best=[float(v) for v in best], rss_reported=tried[0][1])
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
-                               bic=bic, aicc=aicc, noise_variance=pooled,
+                               spread=root, bic=bic, aicc=aicc, noise_variance=pooled,
                                ill_conditioned=bool(result.ill_conditioned or not sound),
                                message=result.message + ("" if sound or result.ill_conditioned else NOT_SOUND),
                                error_dof=float(min(dofs)) if dofs else total, dispersion_design=design)
@@ -514,6 +521,13 @@ def _tie_test(free: GroupFit, tied: GroupFit, q: int, simulations: int) -> Tuple
     beta = _variance_solve(s2, X, nu, slope)
     v = np.exp(X @ beta)
     expected = float(np.sum(lever * v))
+    settled = (free.n_constants - free.loose) - (tied.n_constants - tied.loose)
+    if (free.loose or tied.loose) and (settled <= 0 or not expected > 0):
+        # At a limit the tied law may follow the settings in as many directions as the free one, or in more: M
+        # is then rounding, or below nothing, and the rise is held against the largest variance a setting has.
+        most = np.where(np.arange(len(v)) == np.argmax(v), v, 0.0)
+        statistic, dof = rise / (q * float(np.max(v))), _sum_dof(X, nu, most)
+        return statistic, float(stats.f.sf(statistic, q, dof)), f"F({q}, {dof:.3g})"
     if not expected > 0:
         return None, None, "-"
     statistic = rise / expected
@@ -569,7 +583,7 @@ def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
     entries = []
     for p, f in fits.items():
         usable = f.success and math.isfinite(f.neg2loglik)
-        q = (len(groups) - 1) * len(p)
+        q = tied_away(free, f)
         statistic, p_value = None, None
         if p == ():
             statistic, p_value = 0.0, 1.0
@@ -655,23 +669,26 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
         ranked = sorted(largest, key=lambda e: e.bic)
         if ranked[1].bic - ranked[0].bic >= margin:
             chosen, decided_by = ranked[0], "bic"
+    untested = [e for e in sharing.entries if e.shared and e not in usable]
+    untested = f"; not tested: sharing {' or '.join(words(order(e.shared)) for e in untested)}" if untested else ""
     if chosen is None:
         everything = [e for e in usable if set(e.shared) == set(names)]
         at_all = f" (p = {everything[0].p_value:.3g} for one law for all of them)" if everything else ""
         note = (f"the groups differ{at_all}, and the data do not say in which constant: they allow "
-                + " or ".join(f"sharing {words(order(e.shared))} (p = {e.p_value:.3g})" for e in largest))
+                + " or ".join(f"sharing {words(order(e.shared))} (p = {e.p_value:.3g})" for e in largest) + untested)
         return SharingVerdict(None, (), candidates, "", note)
     shared = order(chosen.shared)
     differ = tuple(c for c in names if c not in shared)
     if not shared:
-        note = f"the groups differ in {words(differ)}: every tie was rejected at the {alpha:g} level"
+        note = (f"the groups differ in {words(differ)}: every tie{' tested' if untested else ''} was rejected at the "
+                f"{alpha:g} level")
     elif not differ:
         note = f"nothing distinguishes the groups (p = {chosen.p_value:.3g} for one law for all of them)"
     else:
         how = "tying any more was rejected" if decided_by == "tests" else f"BIC by {margin:g} or more"
         note = (f"the groups differ in {words(differ)} and are not distinguished in {words(shared)} "
                 f"(p = {chosen.p_value:.3g} for that tie; {how})")
-    return SharingVerdict(shared, differ, candidates, decided_by, note)
+    return SharingVerdict(shared, differ, candidates, decided_by, note + untested)
 
 
 # =============================================================================
@@ -681,14 +698,24 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
 def group_parts(fit: GroupFit, new: Mapping[str, Runs]) -> Tuple[np.ndarray, np.ndarray]:
     """(the predictions on the fit scale, their parts) at every new setting, in stack_order: the
     parts have a row per fit setting and a column per new one, and the predictions' covariance
-    is sum_i w_i H_i^T H_i for variances w_i of the fit settings' means. With the fit's
-    `dispersion_design` they are everything group_heldout_statistic needs but the new runs."""
+    is sum_i w_i H_i^T H_i for variances w_i of the fit settings' means (and, for a law at its limit,
+    a row more: kepler.covariance_parts). With the fit's `dispersion_design` they are everything
+    group_heldout_statistic needs but the new runs."""
     design = fit.dispersion_design
     if not design or design.get("kind") != "groups":
         raise ValueError("this fit has no errors from runs: fit it with fit_group_runs")
     stack = _stack(new, fit.groups)
     centre, jac = _joint(fit, stack.index, stack.x)
-    return centre, np.asarray(design["influence"], dtype=np.float64) @ jac.T
+    parts = np.asarray(design["influence"], dtype=np.float64) @ jac.T
+    if not at_its_limit(fit):
+        return centre, parts
+    beyond = np.zeros(stack.settings)
+    for g, label in enumerate(fit.groups):
+        rows = np.flatnonzero(stack.index == g)
+        if len(rows):
+            one, at = fit.fit_for(label), [stack.x[rows]]
+            beyond[rows] = loose_errors(one, at, _on_link(one, at)[2])
+    return centre, np.vstack([parts, beyond])
 
 
 def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str, Runs], design: dict,
@@ -700,20 +727,22 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
     if design.get("space") != stack.space:
         raise ValueError(f"the law was fitted in {design.get('space')} space and the runs are in {stack.space}")
     centre = np.asarray(predicted, dtype=np.float64).ravel()
-    H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T          # m x K
     index, x, counts, s2, nu, z = _design_arrays(design)
     m, k = stack.settings, len(x)
-    if len(centre) != m or H.shape != (m, k):
+    H, own, said = without_the_open(parts, k)                         # m x K, m, m
+    if len(centre) != m or len(H) != m:
         raise ValueError("predictions, parts and the new settings must agree in size")
-    total = float(np.sum(nu))
+    total, tested = float(np.sum(nu)), int(np.sum(said))
     labels = [f"{stack.groups[g]}: {v:g}" for g, v in zip(stack.index, stack.x)]
+    note = "" if tested == m else not_said([label for label, there in zip(labels, said) if not there])
     if design["scatter"] == "pooled":
         variance = float(np.sum(nu * s2) / total) if total > 0 else None
         cov = (H * (variance / counts)) @ H.T if variance is not None else np.full((m, m), np.nan)
+        cov = cov + np.diag(np.where(said, own, np.inf))
         test = heldout_statistic(centre, cov, stack.centre, stack.counts, variance, total, x=stack.x)
         for point, label in zip(test.points, labels):
             point["label"] = label
-        return test
+        return dataclasses.replace(test, note=note) if test.note and note else test
     # varying: the function fitted again to the fit settings' runs and the new settings' runs
     all_index = np.concatenate([index, stack.index])
     all_counts = np.concatenate([counts, stack.counts])
@@ -728,14 +757,16 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
         return HeldoutTest(None, m, None, all_dof, reference, note="a prediction or a measurement is not finite")
     if all_dof <= 0 or not np.sum(all_nu * all_s2) > 0:
         return HeldoutTest(None, m, None, all_dof, reference, note="nothing says how uncertain one run is")
+    if not tested:
+        return HeldoutTest(None, m, None, all_dof, reference, note=note)
     at = np.arange(m)
 
     def statistic(beta, errors_fit, errors_new):
         per = np.exp(beta @ X.T) / all_counts
         d = errors_new - np.einsum("mk,...k->...m", H, errors_fit)
         cov = np.einsum("mk,...k,jk->...mj", H, per[..., :k], H)
-        cov[..., at, at] += per[..., k:]
-        return np.einsum("...m,...m->...", d, np.linalg.solve(cov, d[..., None])[..., 0]), cov
+        cov[..., at, at] += per[..., k:] + own
+        return over_its_errors(d[..., said], cov[..., said, :][..., said], len(parts) > k), cov
 
     beta = _variance_solve(all_s2, X, all_nu, slope)
     r = stack.centre - centre
@@ -750,24 +781,28 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
         q = float(stats.t.ppf(0.975, max(_sum_dof(X, all_nu, weights), 1.0)))
         points.append({"x": float(stack.x[i]), "label": labels[i], "observed": float(stack.centre[i]),
                        "predicted": float(centre[i]), "residual": float(r[i]),
-                       "z": float(r[i] / sd[i]) if sd[i] > 0 else None, "inside": bool(abs(r[i]) <= q * sd[i])})
+                       "z": float(r[i] / sd[i]) if sd[i] > 0 and said[i] else None,
+                       "inside": bool(abs(r[i]) <= q * sd[i] or not said[i])})
     if simulations <= 0:
         dof = max(all_dof - X.shape[1], 1.0)
-        return HeldoutTest(d2, m, float(stats.f.sf(d2 / m, m, dof)), dof, f"F({m}, {dof:g})", points)
+        return HeldoutTest(d2, tested, float(stats.f.sf(d2 / tested, tested, dof)), dof, f"F({tested}, {dof:g})",
+                           points, note)
     rng = _seed(nu * s2, stack.nu * stack.s2)
     errors = rng.standard_normal((simulations, k + m)) * np.sqrt(v / all_counts)
     chi = np.where(all_nu > 0, rng.chisquare(np.maximum(all_nu, 1.0), (simulations, k + m))
                    / np.maximum(all_nu, 1.0), 0.0)
+    if np.any(own):
+        errors[:, k:] += rng.standard_normal((simulations, m)) * np.sqrt(own)
     d2_s, _ = statistic(_variance_solve(v * chi, X, all_nu, slope), errors[:, :k], errors[:, k:])
     d2_s = np.where(np.isfinite(d2_s), d2_s, np.inf)
     p = float((1 + np.sum(d2_s >= d2 * (1 - 1e-12))) / (simulations + 1))
-    return HeldoutTest(d2, m, p, all_dof, reference, points)
+    return HeldoutTest(d2, tested, p, all_dof, reference, points, note)
 
 
 def group_heldout_test(fit: GroupFit, new: Mapping[str, Runs], simulations: int = 4000) -> HeldoutTest:
     """A law fitted by fit_group_runs against runs at settings it never saw, every group's at
     once (module docstring). `new` may hold some of the groups."""
-    if not fit.success:
+    if not fit.success or not np.all(np.isfinite(fit.covariance)):
         m = sum(r.settings for r in new.values())
         return HeldoutTest(None, m, None, fit.error_dof, "-", note=f"the fit failed: {fit.message}")
     centre, parts = group_parts(fit, new)

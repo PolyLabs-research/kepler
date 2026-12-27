@@ -29,6 +29,7 @@ refine_expression then prefers the well-conditioned variant.
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -103,6 +104,34 @@ def _derivatives(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...]) -> T
     return tuple(sympy.diff(param_expr, s) for s in symbols)
 
 
+@functools.lru_cache(maxsize=1024)
+def _divided_through(expr: sympy.Expr, variables: Tuple[sympy.Symbol, ...]) -> sympy.Expr:
+    """`expr` with each x**n/(k**n + x**n) in it written 1/(1 + (k/x)**n), and each exp(k*x)/(1 + exp(k*x))
+    1/(1 + exp(-k*x)): the same law without two numbers of the same size, each of them more than a double
+    holds, that cancel. The c before it is the height of the curve, and no amplitude of a power of x."""
+    fixed = set(variables)
+
+    def runs(f):  # (away with one of its constants, to more than a double holds)
+        return (f.is_Pow or isinstance(f, sympy.exp)) and bool(f.exp.free_symbols - fixed)
+
+    def over(term, f):
+        if isinstance(f, sympy.exp):
+            return term * sympy.exp(-f.exp)
+        if term.is_Pow and term.exp == f.exp:
+            return sympy.Pow(sympy.Mul(term.base, 1 / f.base, evaluate=False), f.exp, evaluate=False)
+        return term * sympy.Pow(f.base, -f.exp)
+
+    for node in [n for n in sympy.postorder_traversal(expr) if n.is_Mul]:
+        for f, below in itertools.product(node.args, node.args):
+            if (runs(f) and below.is_Pow and below.exp == -1 and below.base.is_Add and f in below.base.args
+                    and below.free_symbols & fixed):
+                rest = [over(term, f) for term in below.base.args if term != f]
+                kept = [a for a in node.args if a not in (f, below)]
+                expr = expr.xreplace({node: sympy.Mul(*kept, sympy.Pow(sympy.Add(1, *rest), -1))})
+                break
+    return expr
+
+
 def _real(values, n: int) -> np.ndarray:
     """`values` as n floats. An imaginary part that rounding left is dropped; a value with a real one
     is not finite."""
@@ -117,7 +146,7 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
     """f and df/dp as numpy functions of (columns, params), `columns` holding one array per
     variable, all of one length m; each returns float arrays of m rows. A slope that cannot be
     written out, or that is not finite where the law is, is taken by differences."""
-    args = (*variables, *symbols)
+    args, param_expr = (*variables, *symbols), _divided_through(param_expr, tuple(variables))
     f = compile_numpy(args, param_expr)
     exact = None
     if symbols:
@@ -127,8 +156,8 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
             exact = None
 
     def value(cols: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
-        with np.errstate(all="ignore"):
-            return _real(f(*cols, *params), len(cols[0]))
+        with np.errstate(all="ignore"):  # (a power of a Python number raises where one of NumPy's is infinite)
+            return _real(f(*cols, *np.asarray(params, dtype=np.float64)), len(cols[0]))
 
     def difference(cols, params, j: int, size: float = 1.0) -> np.ndarray:
         h = 1e-6 * (abs(float(params[j])) or size)
@@ -144,7 +173,7 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
             return np.zeros((m, 0))
         try:
             with np.errstate(all="ignore"):
-                out = np.column_stack([_real(c, m) for c in exact(*cols, *params)])
+                out = np.column_stack([_real(c, m) for c in exact(*cols, *np.asarray(params, dtype=np.float64))])
         except Exception:
             return np.column_stack([difference(cols, params, j) for j in range(len(symbols))])
         bad = ~np.isfinite(out)
@@ -160,7 +189,8 @@ def gradient_fn(param_expr: sympy.Expr, symbols: Sequence[sympy.Symbol], variabl
                     col = out[rows, j]
                     # (a constant of 0 is as large as what moves the law by its own size)
                     known = np.abs(out[np.isfinite(out[:, j]), j])
-                    size = np.max(np.abs(value(cols, params))) / (np.max(known) if known.size else 0.0) or 1.0
+                    with np.errstate(all="ignore"):
+                        size = np.max(np.abs(value(cols, params))) / (np.max(known) if known.size else 0.0) or 1.0
                     size = size if np.isfinite(size) else 1.0
                     out[rows, j] = np.where(np.isfinite(col), col, difference(sub, params, j, size))
         return out
@@ -184,7 +214,7 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
     or "mean", and of which expression in the variables; (a, which middle, b) for each amplitude;
     (the constants from the lowest power up, which middle) for each polynomial; the constants that
     are rates)."""
-    rates = []
+    rates, param_expr = [], _divided_through(param_expr, variables)
     for symbol in symbols:
         nodes = list(sympy.preorder_traversal(param_expr))
         homes = [n for n in nodes if symbol in n.args]
@@ -234,6 +264,8 @@ def about_the_middle(param_expr: sympy.Expr, symbols: Tuple[sympy.Symbol, ...], 
         for factor in sorted(set.intersection(*({f for f in n.args if f != symbol} for n in homes)), key=str):
             if factor.is_Pow and factor.base in fixed:
                 rate, of, kind = factor.exp, factor.base, "power"
+            elif factor.is_Pow and factor.base.is_Pow and factor.base.exp == -1 and factor.base.base in fixed:
+                rate, of, kind = -factor.exp, factor.base.base, "power"  # (k/x)**n, as SymPy has it: k**n (1/x)**n
             elif isinstance(factor, sympy.exp):
                 rate, of = factor.exp.as_independent(*variables, as_Add=False)
                 kind = "mean"
@@ -268,7 +300,8 @@ class Inside:
                  cols: Sequence[np.ndarray], whole: Optional[Sequence[np.ndarray]] = None,
                  leave: Sequence[sympy.Symbol] = (), shifts: Optional[Sequence[float]] = None):
         symbols, variables = tuple(symbols), tuple(variables)
-        self._law = param_expr, symbols, variables, cols, whole, leave
+        self.written = param_expr, symbols, variables, cols
+        self._law = (*self.written, whole, leave)
         self.expr, middles, moved, lines, rates = about_the_middle(param_expr, symbols, variables, tuple(leave))
         names = tuple(s for s, _, _ in middles)
         self._places = [_places(kind, compile_numpy(variables, of), cols) for _, kind, of in middles]
@@ -314,10 +347,11 @@ class Inside:
         # at x = 0 as well)
         for law in (self, self.as_it_stands()):
             with np.errstate(all="ignore"):
-                slopes = np.abs(np.asarray(lean(law)(law.inner(params)), dtype=np.float64))
+                inner = law.inner(params)
+                slopes = np.abs(np.asarray(lean(law)(inner), dtype=np.float64))
             for i, constants in list(left.items()):
                 size = slopes[:, constants[0]]
-                top = float(np.max(size))
+                top = float(np.max(size)) if inner[constants[0]] or not params[constants[0]] else 0.0
                 if 0 < top < math.inf:
                     shifts[i] = _middle(self._places[i], (size / top) ** 2)
                     del left[i]
@@ -500,6 +534,7 @@ def cancellation_ratio(expr: sympy.Expr, x: np.ndarray, y: np.ndarray, x_symbol:
         return float("nan")
     positive = bool(np.all(x > 0))
     try:
+        expr = _divided_through(expr, (x_symbol,))
         terms = _terms(expr, x_symbol, positive)
     except Exception:
         terms = sympy.Add.make_args(expr)

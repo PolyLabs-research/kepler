@@ -336,13 +336,13 @@ def _logistic_starts(x, y):
     return out
 
 
-def _some(x, y: np.ndarray, most: int = 2000):
+def _some(x, y: np.ndarray, *more: np.ndarray, most: int = 2000):
     """At most so many of the points, spread evenly through them in the order of x: enough to choose
     a start by."""
     if isinstance(x, dict) or len(y) <= most:
-        return x, y
+        return (x, y, *more)
     order = np.lexsort((y, x))[np.unique(np.linspace(0, len(y) - 1, most).round().astype(int))]
-    return x[order], y[order]
+    return tuple(column[order] for column in (x, y, *more))
 
 
 def _times(x: np.ndarray, end: bool = False) -> np.ndarray:
@@ -381,20 +381,21 @@ def _shifted_power_starts(x, y):
             for c, a, i in _level_and_term((x / middle) ** _EXPONENTS[:, None], y)]
 
 
-def _logistic_p_starts(x, y):
-    """Where the likelihood is highest, every setting counting the same. In the slope and the level of
-    the logits' straight line it has one peak, which Newton's steps climb from anywhere; in k and x0
-    a wall lies at k = 0."""
+def _logistic_p_starts(x, y, count=None):
+    """Where the likelihood is highest, each setting counting as often as it was tried (`count`). In the
+    slope and the level of the logits' straight line it has one peak, which Newton's steps climb from
+    anywhere; in k and x0 a wall lies at k = 0."""
     span, centre = float(np.ptp(x)), float(np.mean(x))
+    count = np.ones_like(y) if count is None else count / np.mean(count)
     columns = np.column_stack([(x - centre) / span, np.ones_like(x)])
     line, unlikely = np.zeros(2), len(y) * math.log(2.0)
     for _ in range(20):
         p = 1.0 / (1.0 + np.exp(-columns @ line))
-        weight = np.maximum(p * (1.0 - p), 1e-6)
-        step = np.linalg.solve(columns.T @ (weight[:, None] * columns), columns.T @ (y - p))
+        weight = count * np.maximum(p * (1.0 - p), 1e-6)
+        step = np.linalg.solve(columns.T @ (weight[:, None] * columns), columns.T @ (count * (y - p)))
         for _ in range(10):  # half as far while it is too far
             there = columns @ (line + step)
-            new = float(np.sum(np.logaddexp(0.0, there) - y * there))
+            new = float(np.sum(count * (np.logaddexp(0.0, there) - y * there)))
             if new <= unlikely:
                 break
             step /= 2.0
@@ -443,6 +444,7 @@ class Law:
     variables: Tuple[str, ...] = ("x",)
     positive_vars: Tuple[str, ...] = ()
     others: Optional[Callable[..., Sequence[Sequence[float]]]] = None
+    weighs: bool = False  # whether `others` also takes what each point counts for
 
     def parametrized(self, x_symbol: sympy.Symbol = X) -> Tuple[sympy.Expr, List[sympy.Symbol]]:
         """The formula as a SymPy expression and its parameter symbols. A one-variable law is
@@ -482,14 +484,16 @@ class Law:
             raise RuntimeError(f"{self.name}: guess gave {len(values)} values for {len(self.params)} parameters")
         return self._off_zero(values, x, y)
 
-    def starts(self, x, y: np.ndarray) -> List[List[float]]:
+    def starts(self, x, y: np.ndarray, count: Optional[np.ndarray] = None) -> List[List[float]]:
         """`initial`, and what else is worth trying where a law has more than one valley: the fit
-        begins at the one its own measure likes best."""
+        begins at the one its own measure likes best. `count`: what each point counts for, where they
+        differ (a law may choose by it: `weighs`)."""
         out = [self.initial(x, y)]
         if self.others is not None:
+            by = (np.asarray(count, dtype=np.float64),) if self.weighs and count is not None else ()
             try:
                 with np.errstate(all="ignore"):
-                    more = [[float(v) for v in values] for values in self.others(*_some(*self._data(x, y)))]
+                    more = [[float(v) for v in values] for values in self.others(*_some(*self._data(x, y), *by))]
             except (ValueError, IndexError, FloatingPointError, np.linalg.LinAlgError, ZeroDivisionError, OverflowError):
                 more = []  # one setting only, say
             out += [values for values in more if all(v != 0 and math.isfinite(v) for v in values)]
@@ -565,7 +569,7 @@ LAWS: Dict[str, Law] = {law.name: law for law in (
     # Probabilities (fit with likelihood="binomial").
     Law("logistic_p", "1/(1 + exp(-k*(x - x0)))", ("k", "x0"),
         "a probability stepping from 0 to 1 (k > 0) or 1 to 0 (k < 0) at x0", _guess_logistic_p,
-        others=_logistic_p_starts),
+        others=_logistic_p_starts, weighs=True),
     Law("window", "1/((1 + exp(-k1*(x - x1)))*(1 + exp(k2*(x - x2))))", ("k1", "x1", "k2", "x2"),
         "a probability that rises at x1 and falls at x2: too sparse to start, too dense to last",
         _guess_window, others=_window_starts),

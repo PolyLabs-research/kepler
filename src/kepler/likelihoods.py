@@ -67,6 +67,38 @@ def _xlogy(k: np.ndarray, p: np.ndarray) -> np.ndarray:
         return np.where(k > 0, k * np.log(np.where(k > 0, p, 1.0)), 0.0)
 
 
+def _by_chance(expected: np.ndarray) -> np.ndarray:
+    """About how much deviance chance leaves on average where so much is expected: one, or -2 m ln m of a small m."""
+    m = np.clip(expected, 1e-300, 1.0)
+    return np.minimum(2.0 * m * (1.0 - np.log(m)), 1.0)
+
+
+def rates_apart(first: np.ndarray, mu: np.ndarray, size: np.ndarray, chance: bool) -> Tuple[np.ndarray, np.ndarray]:
+    """(how far the rates `mu`, or probabilities where `chance`, are from the `first` ones, in errors, with so much
+    exposure or so many trials behind each; how fast that grows with mu): the root, with the sign of mu - first, of
+    twice what ln L is expected to lose if `first` is true. Close to `first` it is their difference over chance's error
+    there. Further off it is not: no rate is as far from one at which things happen as that of nothing, while one of
+    nothing is only as many events from another as that expects."""
+    here = np.clip(first, 0.0, 1.0 if chance else np.inf)
+    there = np.clip(mu, 0.0, 1.0 if chance else np.inf)
+    with np.errstate(all="ignore"):
+        lost = np.where(here > 0, here * np.log(here / np.maximum(there, 1e-300)), 0.0)
+        if chance:
+            lost = lost + np.where(here < 1, (1.0 - here) * np.log((1.0 - here) / np.maximum(1.0 - there, 1e-17)), 0.0)
+            own, var = here * (1.0 - here), there * (1.0 - there)
+        else:
+            lost, own, var = lost + there - here, here, there
+        # (outside of what a rate can be by a millionth of an event is an error off, as for ln L)
+        out_of_it, was = size * (mu - there) / EDGE, size * (first - here) / EDGE
+        square = 2.0 * size * np.maximum(lost, 0.0) + out_of_it ** 2 - was ** 2
+        apart = np.sign(mu - first) * np.sqrt(np.maximum(square, 0.0))
+        close = np.sqrt(np.where(size * own > EDGE, size / own, size ** 2))
+        slope = (size * (there - here) / var + out_of_it * size / EDGE) / apart
+        near = (np.abs(there - here) <= 1e-4 * own) & (out_of_it == was)  # (where the logarithms cancel)
+    apart = np.where(near, (there - here) * close, np.where(mu == first, 0.0, apart))
+    return apart, np.where(near | ~np.isfinite(slope), close, slope)
+
+
 def _as_array(values, name: str) -> np.ndarray:
     arr = np.asarray(values, dtype=np.float64).ravel()
     if not np.all(np.isfinite(arr)):
@@ -94,6 +126,11 @@ class Likelihood:
         people's summaries."""
         raise NotImplementedError
 
+    @property
+    def size(self) -> Optional[np.ndarray]:
+        """How many trials, or how much exposure, is behind each row; None for other data."""
+        return None
+
     def extra_initial(self) -> List[float]:
         return []
 
@@ -111,6 +148,11 @@ class Likelihood:
         what mu can be (a rate of 0, a probability of 0 or 1) not without limit. A setting where
         nothing happened says that the expected count is under about one, and no more."""
         return self.fisher(mu)
+
+    def by_chance(self, mu: np.ndarray) -> np.ndarray:
+        """About how much of the deviance chance leaves in each row: one, but next to nothing where next to nothing is
+        expected. Such a row is as it should be however much counts scatter, and says nothing of it."""
+        return np.ones(len(self))
 
     def weight(self, mu: np.ndarray, extra: Sequence[float] = ()) -> np.ndarray:
         """About how much each row says of mu there: `fisher`, or a stand-in where it has no closed
@@ -165,6 +207,10 @@ class Binomial(Likelihood):
     def observed(self) -> np.ndarray:
         return self.k / self.n
 
+    @property
+    def size(self) -> np.ndarray:
+        return self.n
+
     def nll(self, mu, extra=()):
         p = np.asarray(mu, dtype=np.float64)
         lp, _ = _xlog(p)
@@ -187,6 +233,10 @@ class Binomial(Likelihood):
         p = np.clip(np.asarray(mu, dtype=np.float64), 0.0, 1.0)
         rare = self.n * p * (1.0 - p)  # expected successes, or failures, when either is rare
         return self.n ** 2 / np.where(rare > EDGE, rare, 1.0)
+
+    def by_chance(self, mu):
+        p = np.asarray(mu, dtype=np.float64)
+        return _by_chance(self.n * np.minimum(p, 1.0 - p))
 
     def saturated(self):
         p = self.k / self.n
@@ -225,6 +275,10 @@ class Poisson(Likelihood):
     def observed(self) -> np.ndarray:
         return self.c / self.e
 
+    @property
+    def size(self) -> np.ndarray:
+        return self.e
+
     def nll(self, mu, extra=()):
         m = np.asarray(mu, dtype=np.float64) * self.e
         lm, _ = _xlog(m)
@@ -242,6 +296,9 @@ class Poisson(Likelihood):
     def told(self, mu):
         m = np.asarray(mu, dtype=np.float64) * self.e
         return self.e ** 2 / np.where(m > EDGE, m, 1.0)
+
+    def by_chance(self, mu):
+        return _by_chance(np.asarray(mu, dtype=np.float64) * self.e)
 
     def saturated(self):
         return float(np.sum(self.c - _xlogy(self.c, self.c)))
