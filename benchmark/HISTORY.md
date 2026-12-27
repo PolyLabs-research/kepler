@@ -898,14 +898,17 @@ gave another answer in another unit. The ones that mattered most, each seen on d
   error reach further than the curve it speaks of. Laws are written about where the data show them while
   they are fitted.
 - Every start is followed a little way and the best taken to its end. A law of one's own, which comes with
-  one start, and an equation typed with its numbers are also looked for from a few places beside it.
+  one start, and an equation typed with its numbers are also looked for from a few places beside it, and a
+  constant that is a place or a scale in x from places across the settings. An end that fits far better is
+  taken, whatever is known of the constants there.
 - A curve at its limit is accepted, such as a step between two settings or a decay that is over before the
   second one. How far its constants may be off cannot be told from slopes there. Each is moved away from its
   value, the others following, for as long as the curve passes the settings as well as the best one does (1.9
   errors over all of them). The errors and the bands take in every curve on the way, and between two settings
   where those curves part by more than three errors the fit says that the data do not tell how it goes
   (`Fit.gaps`). The same is done where one setting has just caught the edge of a step: a best fit exists then,
-  and the errors by its slopes are far too small.
+  and the errors by its slopes are far too small. `as_good_at` tells those curves at any setting, and the band
+  beyond the last one goes by them too.
 - `rank` says so when a law that it refused fits better than its winner. Settings are one setting when they
   agree to twelve figures.
 
@@ -953,8 +956,24 @@ tried to refute what they found.
 All are mended but those named at the end. The published version has many of them too, since it either refuses a
 curve at its limit or gives it the errors of its slopes.
 
-**What the code of today gives** (Kepler 1d378fc), on questions that no mark was set on. The code was changed
-after the registered run (a0612fb, then the reviews), so that run speaks for b529e36 alone.
+**Then research-loop was fitted with it,** and four more came up, in laws of one's own above all. They are mended
+in the code of today, each with its tests:
+
+- *The same step told twice.* A step with its levels exchanged and a steepness below nothing is the same curve,
+  and the walk from the one passed to the other: the data seemed not to tell the levels (in 12 of 120 random sets, now in 1).
+- *A better end put aside.* From one start a step beside a slope ended as a gentle step elsewhere in 33 of 120
+  random sets (in 41 with five runs at each setting), with up to a thousand times the sum of squares, and one
+  whose place is written as a scale, `c + a/(1 + (m/x)**k)`, in 5 of 120 (3). The right end had been seen, and was
+  left for saying nothing of the steepness, or its place had not been looked at (now none of these 480, but one).
+- *Beyond the last setting.* A power so steep that all of its rise lies between the last two settings has an
+  amplitude at x = 1 that no computer number holds. The curves that say that it may be steeper still were left out
+  for that, and a true law was up to a hundred errors off a little further on.
+- *A decay that may bend either way.* Two pairs of settings, or three settings of which two are nearly one, allow a
+  decay, a straight line and a rise that is over early. The walk ended at the line, and a small group's true law
+  failed its held-out test. It now goes on by way of the line.
+
+**What the code of today gives** (Kepler 87d18e5), on questions that no mark was set on. The code was changed
+after the registered run (a0612fb, then the reviews and what is told above), so that run speaks for b529e36 alone.
 
 | | published | registered run | now |
 | --- | --- | --- | --- |
@@ -965,8 +984,8 @@ after the registered run (a0612fb, then the reviews), so that run speaks for b52
 | true steps and decays at their limit, single, in runs and in groups, 600 fits: refused | 224 | 92 | 0 |
 | a step as a law of one's own, one start, 1,893 fits: best sum found and sound | 1,433 | | 1,839 |
 | the same: another end called sound | 36 | | 2 |
-| seven other shapes as laws of one's own, 1,680 fits: best sum found and sound | 1,521 | | 1,658 |
-| the same: another end called sound | 108 | | 16 |
+| seven other shapes as laws of one's own, 1,680 fits: best sum found and sound | 1,521 | | 1,665 |
+| the same: another end called sound | 108 | | 9 |
 | typed equations with rough numbers, 1,600 fits: best sum found and sound | 1,446 | | 1,564 |
 | the same: another end called sound | 73 | | 26 |
 
@@ -975,8 +994,8 @@ ends with a larger sum of squares than the published one, and 54 end with a smal
 are sound. 196 that were sound are refused: in 192 of them an error was larger than the constant it belongs to,
 in half of them more than ten thousand times. It takes two thirds longer (211 s against 126 s), since every
 start is followed and what is as good is walked along; exact data take a sixth of the time (97 s against 578 s
-for 1,100 fits). NIST's 27 problems: every constant right to 10.3 digits from both starts, where the least was
-6.4 from the near one.
+for 1,100 fits). The four mends told above add a twentieth to the time of a fit. NIST's 27 problems: every constant
+right to 10.3 digits from both starts, where the least was 6.4 from the near one.
 
 *Errors at a limit.* Steps of half a spacing to two spacings, 308 random sets: the 95% bands hold the true curve
 in 94% of places at the settings, 95% between and 94% beyond them (published 85%, 83% and 85%). Of twelve other
@@ -995,7 +1014,7 @@ unit and not in the first in 24 of 58,320 fits (0.04%, where the mark allows 0.2
 0.01%). In all 24 the truth is a level, which cannot settle the constants of the law that was asked: a shifted
 power law, and once a relaxation. Such a law's curve moved in 4 readings, by at most 0.02 of its standard error,
 its band by at most 2.8%, and a chance in 2, by 0.002. The true law was refused in the same one question of 720.
-The mark that fails is the one that failed before: nonsense is accepted in 11.9% of 1,000 readings, where 1% is
+The mark that fails is the one that failed before: nonsense is accepted in 8.0% of 1,000 readings, where 1% is
 allowed and the registered run had 2.0%. All of the increase is one kind, a relaxation asked of 21 calendar
 years in which nothing happens. The registered version was stuck at its start there and refused the fit; this
 one finds the least-squares curve, which follows the scatter, and only the size of the errors beside its
@@ -1003,7 +1022,7 @@ constants shows that nothing is known of them.
 
 *The look's questions* (salt 81) asked again, 1,944 readings: no other law came first, no curve, band or
 chance moved, and the true law was never refused. In 2 of 17,496 fits a shifted power law asked of a level
-was accepted in one unit and refused in the other nine (none in the look). Nonsense was accepted in 9.0% of
+was accepted in one unit and refused in the other nine (none in the look). Nonsense was accepted in 5.7% of
 300 readings (none in the look), all of it the relaxation over calendar years that is told of above, and in
 3 of them it was judged otherwise than in the first unit.
 
@@ -1029,7 +1048,13 @@ walks, and in none of the levels and lines. With x counted from the first year i
 - *Far starts.* The best curve is missed and another one called sound in 33 of 1,000 hard questions (13 in the
   published version, which refuses 292); four of the 33 are laws at their limit.
 - *Groups with exactly as many settings as constants of their own,* two of them nearly the same: a constant is
-  more than five errors off in 12 of 27. The published version refuses 23 of 30.
+  more than five errors off in 3 of 27, and new runs of the true law fall below 0.1% in 2 (the published version
+  refuses 23 of 30).
+- *Beyond the last setting of a very steep power* the true curve is more than 2.58 errors off in 1 to 4 of 100
+  (1 would be chance): the curves that are taken for as good end at 1.9 errors.
+- *A steep power with a level under it, with x near 1e-6 or 1e6:* refused in 12 and 18 of 36 fits, none of them
+  with x near 1. The amplitude belongs to x = 1, and no computer number holds it; the message says to give x in
+  another unit.
 - *Counts on steps one and a half to three spacings wide:* a true law falls below 1% in 1.9% to 3.0% of
   held-out tests (published 3.3%).
 - *Finite-size laws of successes:* the errors of the constants may be three times too small, though the bands

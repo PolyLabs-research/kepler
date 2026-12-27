@@ -47,8 +47,9 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   (constant, logarithmic, linear, power, exponential, exponential_area, logistic,
   shifted_power, and the probability laws below), a `Law`, or an equation whose Float literals
   are the constants (`"20.0*x**0.5"`). A zero literal is refused: SymPy drops `0.0 + x` to `x`.
-  An equation, or a `Law` that comes with one start only, is followed from its own numbers and a
-  few beside them, so write numbers that suit the data; a law asked for by name finds its own.
+  An equation, or a `Law` that comes with one start only, is followed from its own numbers, a few
+  beside them, and places across the settings for a constant that is a place or a scale in x. Write
+  numbers that suit the data all the same; a law asked for by name finds its own.
 - `rank(fits, n, occam_window=6.0, min_r2=0.5)` is the rule `GalileoTools.discover_best` uses,
   now shared code. It refuses to compare fits of different data, weights or spaces.
 - `predict(fit, x, level=0.95)` returns the curve and its confidence band. A held-out
@@ -84,7 +85,8 @@ What a fit says of its own constants does not depend on the unit either (`kepler
   constants cannot be told apart.
 - How far such a constant may be off is found by going there. It is moved away from its value, the others
   following, for as long as the curve passes the settings as well as the best one does, and the errors and
-  the band take in every curve on the way. That is also done where one setting has just caught the edge of a
+  the band, beyond the last setting too, take in every curve on the way (`kepler.fitting.as_good_at(f, x)`
+  tells them at any x). That is also done where one setting has just caught the edge of a
   step, if the curves on the way part by more than three errors between two settings or never end: there is a
   best fit then, but the slopes at it give errors that are far too small. Where the noise is a tenth of the
   step or more they often part by less. The errors are then those of the slopes at the best fit, and the step
