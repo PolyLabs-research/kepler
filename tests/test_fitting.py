@@ -280,3 +280,50 @@ def test_errors_in_x_on_the_log_scale_and_at_held_out_points():
     assert test.p == pytest.approx(1.0) and test.reference == "chi2"
     with pytest.raises(ValueError, match="needs sigma"):
         fit("power", x, y, sigma_x=sx)
+
+
+# --- the right valley -----------------------------------------------------------------------------
+
+def test_a_curve_that_leaves_its_level_is_a_relaxation_too():
+    """c + a exp(-x/tau) with tau below zero. Between it and one that settles lies a straight line,
+    where c and a are infinite, and a fit that starts on the wrong side ends there."""
+    rng = np.random.default_rng(0)
+    x = np.linspace(0.0, 10.0, 12)
+    for c, a, tau in ((2.0, 0.05, -2.5), (2.0, -0.05, -2.5), (30.0, 5.0, -8.0), (2.0, 4.0, 2.5), (2.0, -1.5, 0.4)):
+        y = c + a * np.exp(-x / tau)
+        f = fit("relaxation", x, y + 0.01 * np.ptp(y) * rng.standard_normal(len(x)))
+        assert not f.ill_conditioned and f.r2 > 0.99
+        assert f.params == pytest.approx((c, a, tau), rel=0.5)
+
+
+def test_a_step_far_from_the_data_s_middle_is_found():
+    """The logits are a straight line, but written with k and x0 there is a wall at k = 0."""
+    x = np.arange(1.0, 13.0)
+    lives = np.random.default_rng(3).binomial(30, 1.0 / (1.0 + np.exp(-0.12 * (x + 14.0))))
+    f = fit("logistic_p", x, lives, likelihood="binomial", trials=30)
+    level, slope = np.linalg.lstsq(np.column_stack([np.ones(12), x]), np.zeros(12), rcond=None)[0]
+    for _ in range(50):  # the highest likelihood, by Newton's steps on the logits' line
+        p = 1.0 / (1.0 + np.exp(-(level + slope * x)))
+        A = np.column_stack([np.ones(12), x])
+        level, slope = np.array([level, slope]) + np.linalg.solve(A.T @ ((30 * p * (1 - p))[:, None] * A), A.T @ (lives - 30 * p))
+    assert f.value("k") == pytest.approx(slope, rel=1e-5) and f.value("x0") == pytest.approx(-level / slope, rel=1e-5)
+
+
+def test_a_narrow_window_is_found():
+    x = np.linspace(0.0, 1.0, 19)
+    p = 1.0 / ((1.0 + np.exp(-60.0 * (x - 0.15))) * (1.0 + np.exp(60.0 * (x - 0.9))))
+    lives = np.random.default_rng(4).binomial(5, p)
+    f = fit("window", x, lives, likelihood="binomial", trials=5)
+    assert f.neg2loglik < fit("logistic_p", x, lives, likelihood="binomial", trials=5).neg2loglik - 10
+    assert (f.value("x1"), f.value("x2")) == pytest.approx((0.15, 0.9), abs=0.08)
+
+
+def test_a_tried_step_may_take_the_spread_anywhere():
+    """Newton's steps on capped times once raised an OverflowError from exp()."""
+    rng = np.random.default_rng(5)
+    for q in range(20):
+        x = np.repeat(np.linspace(0.5, 9.0, 6), 5)
+        times = 3.0 * np.exp(rng.uniform(0.3, 1.0) * rng.standard_normal(len(x)))
+        cap = np.quantile(times, 0.8)
+        for law in ("logarithmic", "linear", "shifted_power"):
+            fit(law, x, np.minimum(times, cap), likelihood="censored", censored=times > cap)

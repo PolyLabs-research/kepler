@@ -41,7 +41,9 @@ predictions by r; under the law r is normal with covariance C + s^2 D, D = diag(
 for m new settings. Everything but the new means is fixed before they are measured: the
 predictions, C, s^2 and nu all come from the fit settings. The test is then a complete
 pre-registration, and the F distribution is exact in the linear case, since s^2 from the fit
-settings is independent of every setting's mean.
+settings is independent of every setting's mean. Between two settings that a law jumps between, a
+step sharper than they are apart, the data do not say how it goes (Fit.gaps): new settings there are
+left out of the test, and its note says so.
 
 Lack of fit. With repeated runs a law's shape can also be tested on the fit settings:
 F = [sum n_i (mean_i - law_i)^2 / (K - k)] / s^2, distributed F(K - k, nu) when the law is
@@ -89,7 +91,10 @@ The law's constants are the count-weighted fit's, the same as without `varying`:
 from variances estimated on a few runs each would make the constants chase the settings whose
 runs happened to agree. Their covariance is the sandwich sum_i (v_i / n_i) a_i a_i^T, with a_i
 how far the constants move for an error in setting i's mean. Intervals use Student's t on the
-degrees of freedom the function gives the constant that has fewest (Satterthwaite).
+fewest degrees of freedom that the function gives the curve at any of the fitted settings
+(Satterthwaite; until December 2026 the fewest of any constant, but which constants a law has
+depends on the unit of x: a power law's amplitude is its value where x is 1). What the settings only
+bound, of a law at its limit (kepler.fitting), is asked again with each setting's own variance.
 
 The law's score is another matter. BIC compares laws each at its best, so the sum of squares
 behind it, sum_i n_i (mean_i - law_i)^2 / v_i, is taken at the constants that make it least. The
@@ -142,14 +147,15 @@ from typing import List, Optional, Sequence, Tuple, Union
 import numpy as np
 from scipy import stats
 
-from kepler.fitting import (Fit, Skeleton, _covariance, _influence, _least_squares, _on_link, _with_values, fit,
-                            information, predict_covariance)
-from kepler.refine import BETTERING, ILL_CONDITIONED_RATIO, cancellation_ratio
+from kepler.fitting import (Fit, Skeleton, _errors, _influence, _least_squares, _needed, _on_link, directions, fit,
+                            from_influence, information, judged_again, predict_covariance)
+from kepler.refine import cancels
 
 SPACES = ("linear", "log")
 SUMMARIES = ("mean", "median")
 MEDIAN_MIN_RUNS = 10  # fewer runs say too little about their median's error
 ALIKE = 64  # runs within so many units in the last place of each other repeat exactly
+SPELLING = 8  # and settings within so many are one
 
 
 def maritz_jarrett(values: Sequence[float]) -> float:
@@ -161,6 +167,7 @@ def maritz_jarrett(values: Sequence[float]) -> float:
     n = len(xs)
     if n < 2:
         return math.nan
+    xs = xs - xs[n // 2]  # or the variance is the small difference of two large numbers
     m = int(math.floor(n / 2 + 0.5))
     a, b = m - 1, n - m
     if a < 1 or b < 1:
@@ -330,7 +337,7 @@ class Runs:
         szz = float(np.sum(nu * (z - zbar) ** 2))
         if szz <= 1e-12 * float(np.sum(nu)):
             return None
-        rng = _seed(self.centre, self.within)
+        rng = _seed(self.within)
         chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(z))) / np.maximum(nu, 1.0), 0.0)
         _, b_s, _ = _variance_fit(chi, z, nu)
         p = float((1 + np.sum(np.abs(b_s) >= abs(float(b)) * (1 - 1e-12))) / (simulations + 1))
@@ -430,7 +437,7 @@ def _huber(z: np.ndarray, index: np.ndarray, counts: np.ndarray, scale: Optional
         r = z - m[index]
         s_new = s if scale is not None else float(np.sqrt(np.sum(np.minimum(r * r, (c * s) ** 2))
                                                          / (dof * beta)))
-        w = np.minimum(1.0, c * s_new / np.maximum(np.abs(r), 1e-300))
+        w = c * s_new / np.maximum(np.abs(r), c * s_new)
         m_new = np.bincount(index, weights=w * z, minlength=k) / np.bincount(index, weights=w, minlength=k)
         done = (np.max(np.abs(m_new - m)) <= tol * s_new) and abs(s_new - s) <= tol * s
         m, s = m_new, s_new
@@ -458,6 +465,19 @@ def _rounding(size: np.ndarray, space: str) -> np.ndarray:
     return ALIKE * np.spacing(np.maximum(size, 1.0 if space == "log" else np.median(size)))
 
 
+def settings_of(xs: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(the settings, which of them each run was at, how many runs each has). Two x that differ in
+    the last digits only, 0.7 and 7 * 0.1, are one setting written in two ways: told apart, they
+    would become one in some units and not in others."""
+    settings, index, counts = np.unique(xs, return_inverse=True, return_counts=True)
+    apart = np.diff(settings) > SPELLING * np.spacing(np.maximum(np.abs(settings[1:]), np.abs(settings[:-1])))
+    if np.all(apart):
+        return settings, index, counts
+    place = np.concatenate([[0], np.cumsum(apart)])
+    index = place[index]
+    return settings[np.concatenate([[True], apart])], index, np.bincount(index)
+
+
 def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, robust: bool = False,
               scale: Optional[float] = None, summary: str = "mean") -> Runs:
     """Runs from one row per run: `x` the setting, `y` what the run measured. Rows with the
@@ -481,15 +501,19 @@ def summarise(x: Sequence[float], y: Sequence[float], space: str = "linear", *, 
         raise ValueError("no runs")
     if not (np.all(np.isfinite(xs)) and np.all(np.isfinite(ys))):
         raise ValueError("x and y must be finite")
+    raw = ys
     if space == "log":
         if np.any(ys <= 0):
             raise ValueError("log space needs every y above zero")
         ys = np.log(ys)
-    settings, index, counts = np.unique(xs, return_inverse=True, return_counts=True)
+    settings, index, counts = settings_of(xs)
     low, high = np.full(len(settings), np.inf), np.full(len(settings), -np.inf)
-    np.minimum.at(low, index, ys)
-    np.maximum.at(high, index, ys)
-    alike = high - low <= _rounding(np.maximum(np.abs(low), np.abs(high)), space)
+    np.minimum.at(low, index, raw)
+    np.maximum.at(high, index, raw)
+    # (looked at on y itself: the log of y is the less exact the further y is from 1 in its unit)
+    size = np.maximum(np.abs(low), np.abs(high))
+    alike = high - low <= (ALIKE * np.spacing(size) if space == "log" else _rounding(size, "linear"))
+    low = np.log(low) if space == "log" else low
     ys = np.where(alike[index], low[index], ys)
     centre = np.where(alike, low, np.bincount(index, weights=ys) / counts)
     within = np.where(alike, 0.0, np.bincount(index, weights=(ys - centre[index]) ** 2))
@@ -604,6 +628,15 @@ def _variance_fit(s2, z, nu, iterations: int = 25):
     b = np.zeros_like(a)
     if int(np.sum(nu > 0)) < 3 or szz <= 1e-12 * total:
         return a, b, zbar
+    # It starts at one variance everywhere, or at the slope of the logs of the estimates, with the
+    # level that goes with it, where that is likelier (its level at zbar is then the lower): over
+    # many decades of the mean the first is too far off to be left in so many steps.
+    with np.errstate(all="ignore"):
+        logs = np.log(np.maximum(s2, 1e-12 * np.max(s2, axis=-1, keepdims=True)))
+        slope = np.clip(np.sum(nu * zc * logs, axis=-1) / szz, -SLOPE_LIMIT, SLOPE_LIMIT)
+        level = np.log(np.sum(nu * s2 * np.exp(-slope[..., None] * zc), axis=-1) / total)
+        likelier = np.isfinite(level) & (level < a)
+    a, b = np.where(likelier, level, a), np.where(likelier, slope, b)
     for _ in range(iterations):
         with np.errstate(all="ignore"):
             u = s2 / np.exp(a[..., None] + b[..., None] * zc) - 1.0
@@ -643,22 +676,32 @@ def _with_varying_scatter(result: Fit, runs: Runs, max_nfev: int, screened: bool
     # The constants are the count-weighted fit's, which does not depend on the variances. To
     # first order they move by sum_i influence_i e_i for errors e_i in the settings' means, so
     # their covariance is sum_i (v_i / n_i) influence_i influence_i^T whatever the variances.
-    _, _, g = _on_link(result, [runs.x])
-    influence = _influence(g, counts)
+    # (Of a law at its limit the settings say nothing in some directions, and which those are, and what the
+    # errors are there, is a matter of the variances.)
     per = v / counts
-    covariance = (influence * per[:, None]).T @ influence
+    result = judged_again(result, runs.x, runs.centre, per)
+    _, _, g = _on_link(result, [runs.x])
+    seen, lost = directions(result)
+    influence = _influence(g, counts, seen)
+    covariance, root = from_influence(influence, per, lost, result.loose)
+    unseen = np.flatnonzero(~(np.diag(covariance) > 0) | ~np.isfinite(np.diag(covariance)))
+    if len(unseen):  # a constant that no setting moves, in a fit that is refused
+        covariance[unseen], covariance[:, unseen] = 0.0, 0.0
+        covariance[unseen, unseen] = np.diag(result.covariance)[unseen]
+    if not np.all(np.isfinite(covariance)):  # or one too large for its variance to be held
+        result = dataclasses.replace(result, ill_conditioned=True)
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
     estimated = bool(b != 0.0)
     tried = _at_its_best(result, runs, per, max_nfev, screened, again=estimated)
     best, rss, sound = _least(tried)
     bic, aicc = information(rss, result.n_obs, result.n_fitted)
-    dofs = [_function_dof(zs, nu, zbar, influence[:, j] ** 2 * per, estimated)
-            for j in range(influence.shape[1])]
+    dofs = [_function_dof(zs, nu, zbar, row ** 2 * per, estimated) for row in g @ influence.T]
     design = {"kind": "values", "space": runs.space, "follows_mean": known, "summary": runs.method,
               "z": zs.tolist(), "s2": s2.tolist(), "nu": nu.tolist(), "counts": counts.tolist(),
               "a": a, "b": b, "zbar": zbar, "influence": influence.tolist(),
               "best": [float(v) for v in best], "rss_reported": tried[0][1]}
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
+                               spread=result.spread if root is None else root,
                                bic=bic, aicc=aicc, error_dof=float(min(dofs)) if dofs else result.error_dof,
                                ill_conditioned=bool(result.ill_conditioned or not sound),
                                message=result.message + ("" if sound or result.ill_conditioned else NOT_SOUND),
@@ -680,13 +723,13 @@ def _at_its_best(result: Fit, runs: Runs, per: np.ndarray, max_nfev: int, screen
     with np.errstate(all="ignore"):
         weights = 1.0 / np.sqrt(per)
     if again and result.params and np.all(np.isfinite(weights)) and np.all(weights > 0):
-        params, ill, _ = _least_squares(result.param_expression, result.param_symbols, result.variables, [runs.x],
-                                        runs.y, weights, runs.space, result.params, max_nfev, BETTERING)
+        law = result.param_expression, result.param_symbols, result.variables, [runs.x]
+        params, ill, _ = _least_squares(*law, runs.y, weights, runs.space, [result.params], max_nfev)
         f = dataclasses.replace(result, params=tuple(params))
-        _, singular = _covariance(_on_link(f, [runs.x])[2] * weights[:, None], 1.0)
-        law = _with_values(f.param_expression, f.param_symbols, params)
-        cancels = screened and cancellation_ratio(law, runs.x, runs.y) > ILL_CONDITIONED_RATIO
-        tried.append((f.params, squares(f), not (ill or singular or cancels)))
+        needed = _needed(runs.centre, weights, squares(f), len(params), True, 0.0)
+        why = _errors(*law, params, runs.centre, weights, runs.space, 1.0, needed)[1]
+        cancel = screened and cancels(result.param_expression, result.param_symbols, params, runs.x, runs.y)
+        tried.append((f.params, squares(f), not (ill or why or cancel)))
     return tried
 
 
@@ -730,19 +773,59 @@ def _design_function(design: dict, new: Optional[Runs] = None):
             np.concatenate([s2, s2_new]))
 
 
-def _seed(*arrays) -> np.random.Generator:
-    """A generator fixed by the numbers being tested, so that a test gives the same p twice."""
-    data = np.concatenate([np.asarray(a, dtype=np.float64).ravel() for a in arrays])
+def _seed(*scatter) -> np.random.Generator:
+    """A generator fixed by the data being tested, so that a test gives the same p twice; and by
+    what in them has no unit (how the runs' scatter, given as one or more arrays, is shared out
+    over the settings), so that it gives the same p in another."""
+    shares = []
+    for one in scatter:
+        one = np.asarray(one, dtype=np.float64).ravel()
+        whole = float(np.sum(one))
+        shares.append(np.round(one / whole, 9) if whole > 0 else np.zeros(len(one)))
+    data = np.concatenate([*shares, [float(len(s)) for s in shares]]) + 0.0
     return np.random.default_rng(np.frombuffer(data.tobytes(), dtype=np.uint32))
+
+
+def without_the_open(parts, fitted: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """What recorded `parts` (kepler.covariance_parts) say of a law at new settings, a row for each: what its
+    prediction there owes to each of the `fitted` settings, the variance that the directions which the data
+    only bound add to it, and whether the data say how the curve goes there at all (Fit.gaps)."""
+    H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T
+    if H.shape[1] not in (fitted, fitted + 1):
+        raise ValueError("predictions, parts and the new settings must agree in size")
+    own = H[:, fitted] ** 2 if H.shape[1] > fitted else np.zeros(len(H))
+    said = np.isfinite(own)
+    return H[:, :fitted], np.where(said, own, 0.0), said
+
+
+def not_said(where: Sequence[str]) -> str:
+    """The note of a held-out test that left settings out."""
+    return f"the data do not say how the curve goes at {', '.join(where)}: not tested there"
+
+
+def over_its_errors(d: np.ndarray, cov: np.ndarray, apart: bool) -> np.ndarray:
+    """d^T cov^-1 d, for each of a stack of them. `apart`: with every place brought to its own error first,
+    for a law at its limit. The errors of a prediction near a jump can be larger than the others by more than
+    a double holds, and a direction that is lost to rounding beside them counts nothing (as in
+    heldout_statistic)."""
+    if not apart:
+        try:
+            return np.einsum("...m,...m->...", d, np.linalg.solve(cov, d[..., None])[..., 0])
+        except np.linalg.LinAlgError:
+            pass
+    size = np.sqrt(np.maximum(np.einsum("...ii->...i", cov), 0.0))
+    size = np.where(size > 0, size, 1.0)
+    back = np.linalg.pinv(cov / size[..., :, None] / size[..., None, :], rcond=1e-13, hermitian=True)
+    return np.einsum("...i,...ij,...j->...", d / size, back, d / size)
 
 
 def varying_heldout_statistic(predicted: Sequence[float], parts, new: Runs, design: dict,
                               simulations: int = 4000) -> "HeldoutTest":
     """The held-out test of a law fitted with fit_runs(..., varying=True), from recorded
     numbers: its predictions at the new settings on the fit scale, their `parts`
-    (kepler.covariance_parts: a row per fit setting, a column per new one), the new settings'
-    runs, and the fit's `dispersion_design` ("Scatter that follows the mean" in the module
-    docstring). The p comes from `simulations` draws of the whole procedure (0: from F, as if
+    (kepler.covariance_parts: a row per fit setting and one more for a law at its limit, a column
+    per new one), the new settings' runs, and the fit's `dispersion_design` ("Scatter that follows
+    the mean" in the module docstring). The p comes from `simulations` draws of the whole procedure (0: from F, as if
     the variances were as well known as a pooled one)."""
     centre = np.asarray(predicted, dtype=np.float64).ravel()
     m = new.settings
@@ -753,27 +836,30 @@ def varying_heldout_statistic(predicted: Sequence[float], parts, new: Runs, desi
         raise ValueError(f"the law was fitted to {wanted}s: summarise the new runs the same way")
     if wanted == "median":
         _usable_medians(new)
-    H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T          # m x K
-    k = H.shape[1]
+    k = len(design["z"])
+    H, own, said = without_the_open(parts, k)                         # m x K, m, m
     z, nu, counts, s2 = _design_function(design, new)
-    if len(centre) != m or H.shape[0] != m or k != len(design["z"]):
+    if len(centre) != m or H.shape[0] != m:
         raise ValueError("predictions, parts and the new settings must agree in size")
-    total_dof = float(np.sum(nu))
-    reference = f"simulated ({simulations})" if simulations > 0 else f"F({m}, {max(total_dof - 2, 1):g})"
+    total_dof, tested = float(np.sum(nu)), int(np.sum(said))
+    reference = f"simulated ({simulations})" if simulations > 0 else f"F({tested}, {max(total_dof - 2, 1):g})"
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(H))):
         return HeldoutTest(None, m, None, total_dof, reference,
                            note="a prediction or a measurement is not finite")
     if total_dof <= 0 or not np.sum(nu * s2) > 0:
         return HeldoutTest(None, m, None, total_dof, reference,
                            note="nothing says how uncertain one run is")
+    note = "" if tested == m else not_said([f"x = {v:.10g}" for v in new.x[~said]])
+    if not tested:
+        return HeldoutTest(None, m, None, total_dof, reference, note=note)
     idx = np.arange(m)
 
     def statistic(a, b, zbar, errors_fit, errors_new):
         per = np.exp(a[..., None] + b[..., None] * (z - zbar)) / counts
         d = errors_new - np.einsum("mk,...k->...m", H, errors_fit)
         cov = np.einsum("mk,...k,jk->...mj", H, per[..., :k], H)
-        cov[..., idx, idx] += per[..., k:]
-        return np.einsum("...m,...m->...", d, np.linalg.solve(cov, d[..., None])[..., 0]), cov
+        cov[..., idx, idx] += per[..., k:] + own
+        return over_its_errors(d[..., said], cov[..., said, :][..., said], len(parts) > k), cov
 
     a, b, zbar = _variance_fit(s2, z, nu)
     r = new.centre - centre
@@ -787,23 +873,25 @@ def varying_heldout_statistic(predicted: Sequence[float], parts, new: Runs, desi
         weights[k + i] = 1.0
         q = float(stats.t.ppf(0.975, max(_function_dof(z, nu, zbar, weights, estimated), 1.0)))
         points.append({"x": float(new.x[i]), "observed": float(new.centre[i]), "predicted": float(centre[i]),
-                       "residual": float(r[i]), "z": float(r[i] / sd[i]) if sd[i] > 0 else None,
-                       "inside": bool(abs(r[i]) <= q * sd[i])})
+                       "residual": float(r[i]), "z": float(r[i] / sd[i]) if sd[i] > 0 and said[i] else None,
+                       "inside": bool(abs(r[i]) <= q * sd[i] or not said[i])})
     if simulations <= 0:
         dof = max(total_dof - (2.0 if estimated else 0.0), 1.0)
-        return HeldoutTest(d2, m, float(stats.f.sf(d2 / m, m, dof)), dof, reference, points)
+        return HeldoutTest(d2, tested, float(stats.f.sf(d2 / tested, tested, dof)), dof, reference, points, note)
     # The whole procedure again, in worlds where the law is true and a run's variance is the
     # function fitted to all the runs: each setting's mean drawn about the law, its variance
     # estimate about the function, the function fitted again and d^2 computed as it was.
-    rng = _seed(centre, new.centre, new.within)
+    rng = _seed(design["s2"], new.within)
     v = np.exp(a + b * (z - zbar))
     errors = rng.standard_normal((simulations, k + m)) * np.sqrt(v / counts)
     chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, k + m)) / np.maximum(nu, 1.0), 0.0)
+    if np.any(own):
+        errors[:, k:] += rng.standard_normal((simulations, m)) * np.sqrt(own)
     a_s, b_s, _ = _variance_fit(v * chi, z, nu)
     d2_s, _ = statistic(a_s, b_s, zbar, errors[:, :k], errors[:, k:])
     d2_s = np.where(np.isfinite(d2_s), d2_s, np.inf)
     p = float((1 + np.sum(d2_s >= d2 * (1 - 1e-12))) / (simulations + 1))
-    return HeldoutTest(d2, m, p, total_dof, reference, points)
+    return HeldoutTest(d2, tested, p, total_dof, reference, points, note)
 
 
 def _varying_lack_of_fit(fit_result: Fit, runs: Runs, law: np.ndarray, design: dict, df1: int,
@@ -819,7 +907,7 @@ def _varying_lack_of_fit(fit_result: Fit, runs: Runs, law: np.ndarray, design: d
     statistic = float(np.sum(counts * (runs.centre - law) ** 2 / v)) / df1
     _, _, g = _on_link(fit_result, [runs.x])
     hat = g @ np.asarray(design["influence"], dtype=np.float64).T      # fitted = hat @ means
-    rng = _seed(runs.centre, runs.within, law)
+    rng = _seed(runs.within)
     errors = rng.standard_normal((simulations, len(z))) * np.sqrt(v / counts)
     left = errors - errors @ hat.T
     chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(z))) / np.maximum(nu, 1.0), 0.0)
@@ -836,7 +924,9 @@ class HeldoutTest:
 
     `p` is the chance of a d^2 this large or larger if the law is right; `reference` names the
     distribution it comes from. `points` gives each setting's residual, its z (residual over
-    its own standard deviation) and whether it lies inside its 95% band."""
+    its own standard deviation) and whether it lies inside its 95% band. `m`: how many settings
+    were tested; those where the data do not say how the curve goes are left out (`note`), and
+    have no z."""
 
     d2: Optional[float]
     m: int
@@ -864,18 +954,24 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
     its degrees of freedom from the fit (see the module docstring). `error_dof` None or
     infinite means the noise variance is known exactly: the chi-square is then used. `variances`
     gives each new setting's own variance instead (errors reported with the measurements, or
-    errors in x carried through the law: kepler.fitting.effective_sigma squared)."""
+    errors in x carried through the law: kepler.fitting.effective_sigma squared). A setting whose
+    prediction alone has a variance that is not finite is one where the data do not say how the curve
+    goes (predict_covariance): it is left out."""
     centre = np.asarray(predicted, dtype=np.float64).ravel()
     cov = np.atleast_2d(np.asarray(covariance, dtype=np.float64))
     means = np.asarray(observed, dtype=np.float64).ravel()
     n = np.asarray(counts, dtype=np.float64).ravel()
     m = len(means)
     known = error_dof is None or not math.isfinite(error_dof)
-    reference = "chi2" if known else f"F({m}, {error_dof:g})"
     if m == 0:
-        return HeldoutTest(None, 0, None, error_dof, reference, note="nothing was measured")
+        return HeldoutTest(None, 0, None, error_dof, "chi2" if known else f"F({m}, {error_dof:g})",
+                           note="nothing was measured")
     if len(centre) != m or cov.shape != (m, m) or len(n) != m:
         raise ValueError("predictions, covariance, means and counts must agree in size")
+    each = np.eye(m, dtype=bool)
+    said = np.isfinite(np.diag(cov)) | ~np.all(np.isfinite(cov) | each, axis=1)
+    cov, tested = np.where(each & ~said, 0.0, cov), int(np.sum(said))
+    reference = "chi2" if known else f"F({tested or m}, {error_dof:g})"
     if variances is not None:  # each new setting's own variance on the fit scale (errors given)
         own = np.asarray(variances, dtype=np.float64).ravel()
         if len(own) != m or not np.all(np.isfinite(own)) or np.any(own < 0):
@@ -889,14 +985,22 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(cov)) and np.all(np.isfinite(means))):
         return HeldoutTest(None, m, None, error_dof, reference,
                            note="a prediction or a measurement is not finite")
+    where = [f"{m - tested} of the {m} settings"] if x is None else [f"x = {v:.10g}" for v in np.asarray(x)[~said]]
+    note = "" if tested == m else not_said(where)
+    if not tested:
+        return HeldoutTest(None, m, None, error_dof, reference, note=note)
     total = cov + np.diag(own if variances is not None else noise_variance / n)
     r = means - centre
-    d2 = float(r @ np.linalg.lstsq(total, r, rcond=None)[0])
+    size = np.sqrt(np.maximum(np.diag(total), 0.0))
+    size = np.where(size > 0, size, 1.0)  # each point over its own error: none is dropped for being small
+    scaled, apart = total / size / size[:, None], r / size
+    with np.errstate(all="ignore"):  # (where a law expects nothing at all, and something was seen)
+        d2 = float(apart[said] @ np.linalg.lstsq(scaled[np.ix_(said, said)], apart[said], rcond=None)[0])
     if known:
-        p = float(stats.chi2.sf(d2, m))
+        p = float(stats.chi2.sf(d2, tested))
         q = float(stats.norm.ppf(0.975))
     else:
-        p = float(stats.f.sf(d2 / m, m, error_dof))
+        p = float(stats.f.sf(d2 / tested, tested, error_dof))
         q = float(stats.t.ppf(0.975, error_dof))
     sd = np.sqrt(np.maximum(np.diag(total), 0.0))
     points = []
@@ -906,10 +1010,10 @@ def heldout_statistic(predicted: Sequence[float], covariance: Sequence[Sequence[
             "observed": float(means[i]),
             "predicted": float(centre[i]),
             "residual": float(r[i]),
-            "z": float(r[i] / sd[i]) if sd[i] > 0 else None,
-            "inside": bool(abs(r[i]) <= q * sd[i]),
+            "z": float(r[i] / sd[i]) if sd[i] > 0 and said[i] else None,
+            "inside": bool(abs(r[i]) <= q * sd[i] or not said[i]),
         })
-    return HeldoutTest(d2=d2, m=m, p=p, dof=error_dof, reference=reference, points=points)
+    return HeldoutTest(d2=d2, m=tested, p=p, dof=error_dof, reference=reference, points=points, note=note)
 
 
 def heldout_test(fit_result: Fit, new, **options) -> HeldoutTest:
@@ -965,13 +1069,14 @@ class LackOfFit:
 def lack_of_fit(fit_result: Fit, runs) -> Optional[LackOfFit]:
     """The classical lack-of-fit test of a law fitted by fit_runs to these runs (or, given
     Tallies, by fit_tally). None when it cannot be made: no repeated runs, no more settings than
-    constants, or a failed fit."""
+    constants, or a failed fit. A direction in the constants that the data only bound (Fit.loose) takes
+    up nothing of the scatter, and is none of the constants that are counted off."""
     from kepler.tallies import Tallies, tally_lack_of_fit
 
     if isinstance(runs, Tallies):
         return tally_lack_of_fit(fit_result, runs)
     variance = runs.variance
-    df1 = runs.settings - fit_result.n_constants
+    df1 = runs.settings - (fit_result.n_constants - fit_result.loose)
     if variance is None or variance <= 0 or df1 <= 0 or not fit_result.success:
         return None
     if fit_result.space != runs.space:

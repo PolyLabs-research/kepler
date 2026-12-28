@@ -1,0 +1,386 @@
+{
+ "salt": 65,
+ "replicates": 1000,
+ "cells": [
+  {
+   "situation": "normal",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.013,
+    "reject_5": 0.058,
+    "coverage": 0.934,
+    "rival_reject_1": 0.035,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.004,
+    "reject_5": 0.033,
+    "coverage": 0.959,
+    "rival_reject_1": 0.016,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.051,
+    "coverage": 0.938,
+    "rival_reject_1": 0.062,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.005,
+    "reject_5": 0.03,
+    "coverage": 0.966,
+    "rival_reject_1": 0.018,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.009,
+    "reject_5": 0.049,
+    "coverage": 0.934,
+    "rival_reject_1": 0.23,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.006,
+    "reject_5": 0.03,
+    "coverage": 0.959,
+    "rival_reject_1": 0.074,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "normal",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.049,
+    "coverage": 0.942,
+    "rival_reject_1": 0.685,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.009,
+    "reject_5": 0.03,
+    "coverage": 0.954,
+    "rival_reject_1": 0.304,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.006,
+    "reject_5": 0.04,
+    "coverage": 0.939,
+    "rival_reject_1": 0.6,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.005,
+    "reject_5": 0.034,
+    "coverage": 0.956,
+    "rival_reject_1": 0.398,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.006,
+    "reject_5": 0.037,
+    "coverage": 0.949,
+    "rival_reject_1": 0.983,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.007,
+    "reject_5": 0.032,
+    "coverage": 0.962,
+    "rival_reject_1": 0.886,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.013,
+    "reject_5": 0.053,
+    "coverage": 0.954,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.004,
+    "reject_5": 0.04,
+    "coverage": 0.967,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "skewed",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.011,
+    "reject_5": 0.059,
+    "coverage": 0.945,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.006,
+    "reject_5": 0.047,
+    "coverage": 0.951,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.0,
+    "reject_5": 0.027,
+    "coverage": null,
+    "rival_reject_1": 0.02,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.005,
+    "reject_5": 0.021,
+    "coverage": 0.975,
+    "rival_reject_1": 0.025,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.008,
+    "reject_5": 0.039,
+    "coverage": null,
+    "rival_reject_1": 0.079,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.003,
+    "reject_5": 0.028,
+    "coverage": 0.959,
+    "rival_reject_1": 0.091,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.004,
+    "reject_5": 0.035,
+    "coverage": null,
+    "rival_reject_1": 0.254,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.012,
+    "reject_5": 0.037,
+    "coverage": 0.969,
+    "rival_reject_1": 0.323,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "far runs",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.011,
+    "reject_5": 0.057,
+    "coverage": null,
+    "rival_reject_1": 0.807,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.011,
+    "reject_5": 0.037,
+    "coverage": 0.947,
+    "rival_reject_1": 0.9,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 10,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.005,
+    "reject_5": 0.05,
+    "coverage": null,
+    "rival_reject_1": 0.582,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.002,
+    "reject_5": 0.032,
+    "coverage": null,
+    "rival_reject_1": 0.386,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 20,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.003,
+    "reject_5": 0.034,
+    "coverage": null,
+    "rival_reject_1": 0.97,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.005,
+    "reject_5": 0.025,
+    "coverage": null,
+    "rival_reject_1": 0.864,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 40,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.007,
+    "reject_5": 0.043,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.006,
+    "reject_5": 0.027,
+    "coverage": null,
+    "rival_reject_1": 0.999,
+    "tested": 1000,
+    "failed": 0
+   }
+  },
+  {
+   "situation": "discrete",
+   "runs": 100,
+   "replicates": 1000,
+   "mean": {
+    "reject_1": 0.009,
+    "reject_5": 0.047,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   },
+   "median": {
+    "reject_1": 0.006,
+    "reject_5": 0.033,
+    "coverage": null,
+    "rival_reject_1": 1.0,
+    "tested": 1000,
+    "failed": 0
+   }
+  }
+ ],
+ "code": {
+  "commit": "b529e36b17d5f7e7f92d10872011c91af757bc56",
+  "dirty": false
+ },
+ "python": "3.12.3",
+ "seconds": 1468.2901525497437,
+ "judged": {
+  "passed": true,
+  "checks": {
+   "median_reject_1_cell_max": {
+    "value": 0.012,
+    "op": "<=",
+    "mark": 0.015,
+    "passed": true
+   },
+   "median_reject_1_mean": {
+    "value": 0.006,
+    "op": "in",
+    "mark": [
+     0.002,
+     0.012
+    ],
+    "passed": true
+   },
+   "median_reject_5_cell_max": {
+    "value": 0.047,
+    "op": "<=",
+    "mark": 0.065,
+    "passed": true
+   },
+   "median_coverage_min": {
+    "value": 0.947,
+    "op": ">=",
+    "mark": 0.93,
+    "passed": true
+   },
+   "median_far_runs_power_at_100": {
+    "value": 0.9,
+    "op": ">=",
+    "mark": 0.8,
+    "passed": true
+   }
+  }
+ }
+}

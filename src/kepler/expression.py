@@ -25,8 +25,10 @@ from __future__ import annotations
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
 import sympy
 from sympy import Symbol
+from sympy.parsing.sympy_parser import parse_expr
 
 X = Symbol("x")
 
@@ -416,17 +418,26 @@ def round_floats(expr: sympy.Expr, digits: int = 6) -> sympy.Expr:
     return expr.xreplace(replacements) if replacements else expr
 
 
-def prune_small_terms(expr: sympy.Expr, tol: float) -> sympy.Expr:
+def prune_small_terms(expr: sympy.Expr, x, size: float, share: float = 1e-9) -> sympy.Expr:
     """
-    Drop top-level additive terms whose coefficient magnitude is below `tol`.
+    Drop top-level additive terms that are nowhere at the data's `x` above `share` of `size`, how
+    large y is there.
 
-    Least-squares refits leave behind terms like 1.6e-17*x or 3.7e-16; `tol`
-    should be tiny relative to the scale of y. Only the outermost sum is
+    Least-squares refits leave behind terms like 1.6e-17*x or 3.7e-16. A coefficient says nothing by
+    itself: 3e-13 beside x**2 is a large term for x in microseconds. Only the outermost sum is
     touched so coefficients inside function arguments are never altered.
     """
-    if tol <= 0 or not isinstance(expr, sympy.Add):
+    if not isinstance(expr, sympy.Add):
         return expr
-    kept = [term for term in expr.args if abs(float(term.as_coeff_Mul()[0])) >= tol]
+    x = np.asarray(x, dtype=np.float64)
+
+    def largest(term: sympy.Expr) -> float:
+        plain = sympy.sympify(str(term), locals={"x": X})  # "(x - 2000)" may stand as one symbol
+        with np.errstate(all="ignore"):
+            values = np.abs(np.asarray(sympy.lambdify(X, plain, modules="numpy")(x), dtype=np.complex128))
+        return float(np.max(values)) if np.all(np.isfinite(values)) else math.inf
+
+    kept = [term for term in expr.args if largest(term) > share * size]
     if len(kept) == len(expr.args):
         return expr
     return sympy.Add(*kept) if kept else sympy.Float(0.0)
@@ -435,6 +446,29 @@ def prune_small_terms(expr: sympy.Expr, tol: float) -> sympy.Expr:
 def expression_to_string(expr: sympy.Expr, digits: int = 6) -> str:
     """Render an expression as a SymPy-parseable string with rounded floats."""
     return str(round_floats(expr, digits))
+
+
+def curve_to_string(expr: sympy.Expr, x: np.ndarray, curve: np.ndarray, about: Optional[sympy.Expr] = None,
+                    share: float = 1e-4) -> str:
+    """`expr` in six digits, or in as many as it takes for what is written, read back, to follow the
+    curve that it stands for (its values at `x`) within `share` of their range: a parabola over
+    calendar years, written about the year 0, needs ten. Where fifteen do not do, as for a cubic
+    over an hour of Unix seconds, it is `about` that is written, the same law about the data."""
+    x, curve = (np.asarray(v, dtype=np.float64) for v in (x, curve))
+    allowed = share * (float(np.ptp(curve)) or float(np.max(np.abs(curve))))
+    for form in (expr, about):
+        for digits in range(6, 16) if form is not None else ():
+            text = expression_to_string(form, digits)
+            try:
+                # (as it is written: folded, exp(-0.5*(x - 1990)) is 1e432*exp(-0.5*x))
+                read = sympy.lambdify(X, parse_expr(text, local_dict={X.name: X}, evaluate=False), modules="numpy")
+                with np.errstate(all="ignore"):
+                    off = np.abs(np.asarray(read(x), dtype=np.float64) - curve)
+            except (TypeError, ValueError, NameError, SyntaxError, AttributeError):
+                return expression_to_string(expr)  # not something that can be read back
+            if np.all(off <= allowed):
+                return text
+    return expression_to_string(expr)
 
 
 def _fmt(value: float, digits: int = 6) -> str:
@@ -457,7 +491,7 @@ def format_ode_equation(params: Dict[str, float], digits: int = 6) -> str:
     if params.get("order") == 1:
         return f"dx/dt = {_fmt(params['a'], digits)}*x"
     text = "x''"
-    if abs(params["C1"]) > 1e-12:
+    if abs(params["C1"]) > 1e-12 * math.sqrt(abs(params["C2"])):  # (both are rates; less is rounding)
         text += _signed_term(params["C1"], "x'", digits)
     text += _signed_term(params["C2"], "x", digits)
     return text + " = 0"

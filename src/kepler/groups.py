@@ -44,7 +44,8 @@ it follows F(q, nu) exactly when the law is linear in its constants on the fit s
 is then the textbook one. For varying scatter its p comes from simulating the procedure (each
 setting's mean and variance estimate drawn, the variance function fitted again, the statistic
 computed again). Unlike a test on the fitted constants themselves, it does not depend on how
-the law is written (an amplitude or its logarithm).
+the law is written (an amplitude or its logarithm). Of groups that each jump between the same two settings
+(a law at its limit, kepler.fitting) a tie on where they do so takes nothing away: it is not counted in q.
 
 Which pattern? As kepler.compare_sharing: every pattern's BIC with the variances above (the
 same for every pattern), and the pattern with the fewest constants within the Occam window of
@@ -77,7 +78,14 @@ at x0. The fits and their predictions are the same; what changes is the question
 that constant asks, from "do the groups' curves meet at x = 1?" to "are the groups level with
 each other where they were measured?". `anchor="centre"` takes x0 at the middle of the
 settings (anchor_point); a number takes it there. A law is anchored through whichever constant
-scales it (a in a x^b) or shifts it (b in a x + b); a law with neither is left as it is.
+scales it (a in a x^b) or shifts it (b in a x + b); a law with neither is left as it is. A power
+of x inside it is written about x0 as well: in c + a x^b, c is then the level at x0 and a the size
+of the power there.
+
+`anchor="unit"` does the second alone: x is counted in units of the middle setting. Whether two
+curves meet at x = 1 is another question in metres than in kilometres, and compare_sharing_runs
+does not ask it unless told to (`anchor=None`); the constants that x's unit has no part in (the
+plateau of a logistic, the value at x = 0 of an exponential) are left alone.
 
 What this does not handle. Robust summaries; counts and successes (kepler.fit_groups takes
 their likelihoods, with no dispersion from runs); groups whose runs are not independent of each
@@ -95,11 +103,13 @@ import numpy as np
 import sympy
 from scipy import stats
 
-from kepler.fitting import _influence, _on_link, _proportional, information
-from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups
+from kepler.fitting import (_influence, _on_link, _proportional, at_its_limit, directions, from_influence, information,
+                            loose_errors)
+from kepler.joint import GroupFit, Sharing, SharingEntry, compare_sharing, fit_groups, judged_again, tied_away
 from kepler.laws import X, Law, get_law
 from kepler.ranking import OCCAM_WINDOW, occam_order
-from kepler.runs import NOT_SOUND, SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _least, _seed, heldout_statistic
+from kepler.runs import (NOT_SOUND, SLOPE_LIMIT, HeldoutTest, Runs, _covariate, _least, _seed, heldout_statistic,
+                         not_said, over_its_errors, without_the_open)
 
 SCATTER = ("pooled", "varying")
 
@@ -194,6 +204,10 @@ def _variance_design(scatter: str, index: np.ndarray, z: Optional[np.ndarray], n
     if z is not None and total > 0:
         zbar = float(np.sum(nu * z) / total)
         zc = z - zbar
+        if len(columns) > 1:  # about each group's own mean, so that no level waits on the slope
+            for g in present:
+                rows = index == g
+                zc[rows] = z[rows] - float(np.sum(nu[rows] * z[rows]) / per_group[g])
         spare = int(np.sum(nu > 0)) - len(columns)
         if spare >= 2 and float(np.sum(nu * zc * zc)) > 1e-12 * total:
             columns.append(zc)
@@ -206,12 +220,14 @@ def _variance_solve(s2, X: np.ndarray, nu: np.ndarray, slope: bool, iterations: 
     likelihood of a variance (Fisher scoring; the information does not depend on beta). Leading
     axes of s2 are separate problems. The last column is the power when `slope`."""
     s2 = np.asarray(s2, dtype=np.float64)
-    total = float(np.sum(nu))
-    pooled = np.sum(nu * s2, axis=-1) / total
-    start = np.linalg.lstsq(X, np.ones(len(X)), rcond=None)[0]       # X @ start = 1 at every setting
-    beta = np.log(np.maximum(pooled, 1e-300))[..., None] * start
+    levels = X[:, : X.shape[1] - 1] if slope else X
+    pooled = (s2 * nu) @ levels / (nu @ levels)                       # each level's own runs
+    whole = np.sum(nu * s2, axis=-1, keepdims=True) / np.sum(nu)
+    beta = np.log(np.maximum(np.where(pooled > 0, pooled, 1e-11 * whole), 1e-300))
     if X.shape[1] == 1:
         return beta
+    if slope:
+        beta = np.concatenate([beta, np.zeros((*beta.shape[:-1], 1))], axis=-1)
     info = (X * nu[:, None]).T @ X
     step = np.linalg.pinv(info) @ (X * nu[:, None]).T                 # p x K
     for _ in range(iterations):
@@ -228,7 +244,7 @@ def _sum_dof(X: np.ndarray, nu: np.ndarray, weights: np.ndarray) -> float:
     """The degrees of freedom of a sum of the fitted variances, sum_i c_i v_i, given its terms
     `weights` = c_i v_i (Satterthwaite, by the delta method on log v = X beta)."""
     total = float(np.sum(weights))
-    if total <= 0:
+    if total <= 0 or X.shape[1] == 1:  # one level: all of them, whatever the terms
         return float(np.sum(nu))
     info = (X * nu[:, None]).T @ X / 2.0
     lean = X.T @ weights
@@ -246,8 +262,9 @@ def anchor_point(runs: Mapping[str, Runs]) -> float:
     stack = _stack(runs)
     place = np.log(stack.x) if np.all(stack.x > 0) else stack.x
     centre = float(np.sum(stack.counts * place) / np.sum(stack.counts))
-    order = np.lexsort((stack.x, np.abs(place - centre)))
-    return float(stack.x[order[0]])
+    away = np.abs(place - centre)
+    # (of 8, 16, 32 and 64 two are as near but for rounding, which another unit rounds otherwise)
+    return float(np.min(stack.x[away <= np.min(away) + 1e-9 * np.ptp(place)]))
 
 
 def _anchor_constant(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optional[Tuple[int, str]]:
@@ -265,49 +282,111 @@ def _anchor_constant(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optio
     return None
 
 
-def anchored_law(law: Union[str, Law], x0: float) -> Tuple[Law, Optional[dict]]:
-    """(`law` written about x0, what was done): the same law with the constant that scales or
-    shifts it replaced by the law's value at x0, under the same name. {"x": x0, "constant":
-    its name, "kind": "scale" or "offset"}; (the law itself, None) when it has no such constant
-    or is not a law of x alone."""
+def _powers_about(expr: sympy.Expr, symbols: Sequence[sympy.Symbol], at: sympy.Symbol):
+    """(`expr` with each a*x**b in it, b a constant, written a*(x/x0)**b, {a: b}): the same law, whose
+    `a` is that term's size at x0 and not where x is 1, wherever that lies in x's unit. (Worked out
+    apart, x**b and x0**b leave the range of a double where their ratio is about 1.)"""
+    moved = {}
+    for symbol in symbols:
+        slope = sympy.diff(expr, symbol)
+        if symbol in slope.free_symbols:
+            continue
+        for power in sympy.Mul.make_args(slope):
+            beside = slope / power
+            if (power.is_Pow and power.base == X and power.exp.free_symbols and X not in power.exp.free_symbols
+                    and not any(p.base == X and p.exp.free_symbols for p in beside.atoms(sympy.Pow))):
+                rest = expr.xreplace({symbol: sympy.Integer(0)})
+                expr, moved[symbol] = rest + symbol * beside * (X / at) ** power.exp, power.exp
+                break
+    return expr, moved
+
+
+def anchored_law(law: Union[str, Law], x0: float, level: bool = True) -> Tuple[Law, Optional[dict]]:
+    """(`law` written about x0, what was done): the same law with x counted in units of x0, so that the
+    a of a*x**b is that term's size at x0 and the b of a*log(x) + b the law's value there; and, with
+    `level`, with the constant that scales or shifts the law replaced by its value at x0, under the
+    same name. {"x": x0, "constant": the name of that constant (or of the first whose meaning
+    changed), "kind": "scale", "offset" or "unit"}; (the law itself, None) when there is nothing to
+    write otherwise, or it is not a law of x alone."""
     law = law if isinstance(law, Law) else get_law(law)
-    if law.variables != ("x",):
+    if law.variables != ("x",) or law.domain_problem(np.array([float(x0)])):
         return law, None
     expr, symbols = law.parametrized()
-    found = _anchor_constant(expr, symbols)
-    if found is None:
+    at = sympy.Symbol("x0__", positive=True if x0 > 0 else None)
+    about, moved = _powers_about(expr, symbols, at) if x0 > 0 else (expr, {})
+    logs = _log_level(about, symbols) if x0 > 0 else None
+    if logs is not None:
+        about = about.xreplace({sympy.log(X): sympy.log(X / at)})
+    found = _anchor_constant(expr, symbols) if level else logs
+    if found is None and not moved:
         return law, None
-    i, kind = found
-    symbol, at = symbols[i], sympy.Float(float(x0))
-    if kind == "scale":
-        unit = expr.subs(symbol, 1)
-        written = symbol * unit / unit.subs(X, at)
-    else:
-        rest = expr.subs(symbol, 0)
-        written = symbol + rest - rest.subs(X, at)
+    written, i, kind = about, None, "unit"
+    if found is not None:
+        i, kind = found[0], found[1] if level else "unit"
+        symbol = symbols[i]
+        if level and found[1] == "scale":
+            unit = about.subs(symbol, 1)
+            written = symbol * _one_exponent(unit / unit.subs(X, at))
+        elif level:
+            rest = about.subs(symbol, 0)
+            written = symbol + rest - rest.subs(X, at)
+    if written.subs(at, sympy.Float(float(x0))).has(sympy.zoo, sympy.nan):  # the law is not there at x0
+        return law, None
     value = sympy.lambdify([X, *symbols], expr, "numpy")
+    exponents = {symbols.index(s): sympy.lambdify([*symbols], e, "numpy") for s, e in moved.items()}
+    slope = sympy.lambdify([*symbols], sympy.expand(expr).coeff(sympy.log(X)), "numpy")
 
-    def guess(x, y, base=law.guess, i=i, value=value, at=float(x0)):
-        values = [float(v) for v in base(x, y)]
+    def turned(values, i=i, value=value, at=np.float64(x0)):
+        values = [float(v) for v in values]
         with np.errstate(all="ignore"):
-            level = float(value(at, *values))
-        if math.isfinite(level):
-            values[i] = level
-        return values
+            there = {j: float(values[j] * at ** e(*values)) for j, e in exponents.items()}
+            if i is not None:
+                there[i] = float(value(at, *values) if level else values[i] + slope(*values) * math.log(at))
+        return [there[j] if math.isfinite(there.get(j, math.nan)) else v for j, v in enumerate(values)]
 
-    described = f"{law.description}, written about x = {float(x0):g} ({law.params[i]} is its value there)"
-    return (dataclasses.replace(law, formula=str(written), guess=guess, description=described),
-            {"x": float(x0), "constant": law.params[i], "kind": kind})
+    def guess(x, y, base=law.guess):
+        return turned(base(x, y))
+
+    others = None if law.others is None else lambda x, y: [turned(values) for values in law.others(x, y)]
+
+    name = law.params[i if i is not None else min(exponents)]
+    formula = str(written).replace("x0__", f"({float(x0)!r})")
+    what = "its value there" if kind != "unit" else "counted from there"
+    described = f"{law.description}, written about x = {float(x0):g} ({name} is {what})"
+    return (dataclasses.replace(law, formula=formula, guess=guess, others=others, description=described),
+            {"x": float(x0), "constant": name, "kind": kind})
+
+
+def _one_exponent(expr: sympy.Expr) -> sympy.Expr:
+    """exp(b*x)*exp(-b*x0) as exp(b*(x - x0)): worked out apart, each can leave the range of a double."""
+    return sympy.powsimp(expr, combine="exp").replace(sympy.exp, lambda e: sympy.exp(sympy.factor_terms(e)))
+
+
+def _log_level(expr: sympy.Expr, symbols: Sequence[sympy.Symbol]) -> Optional[Tuple[int, str]]:
+    """Which constant takes up a*log(x0) when log(x) is counted from x0: the one added to the law, when
+    the law has log(x) in it once, times something free of x."""
+    if not expr.has(sympy.log(X)):  # (log(x/x0) is counted from somewhere already)
+        return None
+    whole = sympy.expand(expr)
+    slope = whole.coeff(sympy.log(X))
+    if slope == 0 or X in slope.free_symbols or (whole - slope * sympy.log(X)).has(sympy.log(X)):
+        return None
+    for i, symbol in enumerate(symbols):
+        if sympy.diff(whole, symbol) == 1:
+            return i, "offset"
+    return None
 
 
 def _resolve(skeleton: Union[str, Law], runs: Mapping[str, Runs], anchor) -> Tuple[Law, Optional[dict]]:
     law = skeleton if isinstance(skeleton, Law) else get_law(skeleton)
     if anchor is None:
         return law, None
+    if isinstance(anchor, str) and anchor not in ("centre", "unit"):
+        raise ValueError(f"anchor is None, \"unit\", \"centre\" or a value of x (got {anchor!r})")
     x0 = anchor_point(runs) if isinstance(anchor, str) else float(anchor)
-    if isinstance(anchor, str) and anchor != "centre":
-        raise ValueError(f"anchor is None, \"centre\" or a value of x (got {anchor!r})")
-    return anchored_law(law, x0)
+    if anchor == "unit" and x0 <= 0:  # no law with a power or a logarithm of x goes there
+        return law, None
+    return anchored_law(law, x0, level=anchor != "unit")
 
 
 # =============================================================================
@@ -361,15 +440,24 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     if not (np.all(np.isfinite(centre)) and np.all(np.isfinite(jac))):
         return dataclasses.replace(result, success=False,
                                    message="the fitted law is not finite at every setting")
-    influence = _influence(jac, stack.counts)
     z = _covariate(stack.space, stack.centre)
     X, zbar, names = _variance_design(scatter, stack.index, z, stack.nu, len(stack.groups))
     slope = names[-1] == "power"
     beta = _variance_solve(stack.s2, X, stack.nu, slope)
     per = np.exp(X @ beta) / stack.counts
-    covariance = (influence * per[:, None]).T @ influence
+    if scatter == "varying":
+        result = judged_again(result, stack.x, stack.index, stack.centre, per)
+    seen, lost = directions(result)
+    influence = _influence(jac, stack.counts, seen)
+    covariance, root = from_influence(influence, per, lost, result.loose)
+    held = bool(np.all(np.isfinite(result.covariance)) and np.all(np.isfinite(covariance))
+                and np.all(np.diag(covariance) > 0))  # or too small
+    if not held:
+        covariance = np.full_like(covariance, np.inf)
+        result = dataclasses.replace(result, loose=0, gaps=(), as_good=(), curves=())
     stderr = tuple(float(math.sqrt(c)) if c >= 0 else math.nan for c in np.diag(covariance))
-    tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)), not result.ill_conditioned)]
+    tried = [(result.params, float(np.sum((stack.centre - centre) ** 2 / per)),
+              held and not result.ill_conditioned)]
     with np.errstate(all="ignore"):
         sigma = np.sqrt(per) * (stack.y if stack.space == "log" else 1.0)
         usable = np.all(np.isfinite(1.0 / sigma)) and np.all(sigma > 0) and np.all(np.isfinite(sigma))
@@ -380,7 +468,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
             tried.append((again.params, again.rss, not again.ill_conditioned))
     best, rss, sound = _least(tried)
     bic, aicc = information(rss, result.n_obs, result.n_constants)
-    dofs = [_sum_dof(X, stack.nu, influence[:, j] ** 2 * per) for j in range(influence.shape[1])]
+    dofs = [_sum_dof(X, stack.nu, row ** 2 * per) for row in jac @ influence.T]
     design = {
         "kind": "groups", "space": stack.space, "scatter": scatter, "groups": list(stack.groups),
         "group": stack.index.tolist(), "x": stack.x.tolist(), "counts": stack.counts.tolist(),
@@ -392,7 +480,7 @@ def fit_group_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs], shared: 
     if scatter == "varying":
         design.update(best=[float(v) for v in best], rss_reported=tried[0][1])
     return dataclasses.replace(result, covariance=covariance, stderr=stderr, rss=rss, neg2loglik=rss,
-                               bic=bic, aicc=aicc, noise_variance=pooled,
+                               spread=root, bic=bic, aicc=aicc, noise_variance=pooled,
                                ill_conditioned=bool(result.ill_conditioned or not sound),
                                message=result.message + ("" if sound or result.ill_conditioned else NOT_SOUND),
                                error_dof=float(min(dofs)) if dofs else total, dispersion_design=design)
@@ -433,13 +521,20 @@ def _tie_test(free: GroupFit, tied: GroupFit, q: int, simulations: int) -> Tuple
     beta = _variance_solve(s2, X, nu, slope)
     v = np.exp(X @ beta)
     expected = float(np.sum(lever * v))
+    settled = (free.n_constants - free.loose) - (tied.n_constants - tied.loose)
+    if (free.loose or tied.loose) and (settled <= 0 or not expected > 0):
+        # At a limit the tied law may follow the settings in as many directions as the free one, or in more: M
+        # is then rounding, or below nothing, and the rise is held against the largest variance a setting has.
+        most = np.where(np.arange(len(v)) == np.argmax(v), v, 0.0)
+        statistic, dof = rise / (q * float(np.max(v))), _sum_dof(X, nu, most)
+        return statistic, float(stats.f.sf(statistic, q, dof)), f"F({q}, {dof:.3g})"
     if not expected > 0:
         return None, None, "-"
     statistic = rise / expected
     if simulations <= 0:
         dof = _sum_dof(X, nu, np.maximum(lever, 0.0) * v)
         return statistic, float(stats.f.sf(statistic, q, dof)), f"F({q}, {dof:.3g})"
-    rng = _seed(s2, [b["sum_of_squares"], a["sum_of_squares"]])
+    rng = _seed(nu * s2)
     errors = rng.standard_normal((simulations, len(x))) * np.sqrt(v / counts)
     chi = np.where(nu > 0, rng.chisquare(np.maximum(nu, 1.0), (simulations, len(x))) / np.maximum(nu, 1.0), 0.0)
     v_s = np.exp(_variance_solve(v * chi, X, nu, slope) @ X.T)
@@ -452,17 +547,19 @@ def _tie_test(free: GroupFit, tied: GroupFit, q: int, simulations: int) -> Tuple
 
 def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
                          patterns: Optional[Sequence[Sequence[str]]] = None, *, scatter: str = "pooled",
-                         anchor: Union[None, str, float] = None,
+                         anchor: Union[None, str, float] = "unit",
                          occam_window: float = OCCAM_WINDOW, simulations: int = 4000,
                          max_nfev: int = 2000) -> Sharing:
     """Every sharing pattern of `skeleton` across the groups (each subset of its constants,
     unless `patterns` names some), fitted to the runs with the same errors, and which the data
     support (module docstring): a kepler.Sharing. Each entry's `p_value` is the test of its
     ties against sharing nothing, `lr_stat` that test's statistic times the number of constants
-    tied away (as a chi-square would read), and `fit` the GroupFit. `anchor` ("centre", or a
-    value of x) compares the groups' level there and not at the law's own origin; each fit's
-    `dispersion_design["anchor"]` says which constant that is."""
-    law, _ = _resolve(skeleton, runs, anchor)
+    tied away (as a chi-square would read), and `fit` the GroupFit. x is counted in units of the
+    middle setting (`anchor="unit"`), so that whether groups share a power law's amplitude is asked
+    there; `anchor="centre"`, or a value of x, compares the level of any law there; None asks at the
+    law's own origin, which for a power law is wherever x's unit puts 1. Each fit's
+    `dispersion_design["anchor"]` says what was done."""
+    law, anchored = _resolve(skeleton, runs, anchor)
     if patterns is None:
         patterns = [c for r in range(len(law.params) + 1) for c in itertools.combinations(law.params, r)]
     patterns = [tuple(p) for p in patterns]
@@ -470,19 +567,23 @@ def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
         patterns = [(), *patterns]
     fits: Dict[Tuple[str, ...], GroupFit] = {
         p: fit_group_runs(law, runs, shared=p, scatter=scatter, max_nfev=max_nfev) for p in patterns}
+    for f in fits.values():
+        if f.dispersion_design is not None:
+            f.dispersion_design["anchor"] = anchored
     free = fits[()]
     if free.success and free.dispersion_design is None:
         # no repeated runs that differ: nothing to make errors from, so the comparison is
         # kepler.compare_sharing's, with the error size taken from the scatter about the law
         stack = _stack(runs)
-        return compare_sharing(law, stack.x, stack.y, stack.labels, patterns, occam_window=occam_window,
-                               space=stack.space, max_nfev=max_nfev)
+        return dataclasses.replace(compare_sharing(law, stack.x, stack.y, stack.labels, patterns,
+                                                   occam_window=occam_window, anchor=None, space=stack.space,
+                                                   max_nfev=max_nfev), anchor=anchored)
     groups = free.groups
     references: Dict[Tuple[str, ...], str] = {}
     entries = []
     for p, f in fits.items():
         usable = f.success and math.isfinite(f.neg2loglik)
-        q = (len(groups) - 1) * len(p)
+        q = tied_away(free, f)
         statistic, p_value = None, None
         if p == ():
             statistic, p_value = 0.0, 1.0
@@ -514,7 +615,7 @@ def compare_sharing_runs(skeleton: Union[str, Law], runs: Mapping[str, Runs],
         tested = "" if best.p_value is None or not best.shared else (
             f" (p = {best.p_value:.3g} for these ties against sharing nothing, {references.get(best.shared, '-')})")
         note = f"shared: {', '.join(best.shared) or 'nothing'}; per group: {', '.join(own) or 'nothing'}{tested}"
-    return Sharing(law.name, groups, ordered + rest, best, 1.0, note)
+    return Sharing(law.name, groups, ordered + rest, best, 1.0, note, anchored)
 
 
 @dataclass(frozen=True)
@@ -568,23 +669,26 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
         ranked = sorted(largest, key=lambda e: e.bic)
         if ranked[1].bic - ranked[0].bic >= margin:
             chosen, decided_by = ranked[0], "bic"
+    untested = [e for e in sharing.entries if e.shared and e not in usable]
+    untested = f"; not tested: sharing {' or '.join(words(order(e.shared)) for e in untested)}" if untested else ""
     if chosen is None:
         everything = [e for e in usable if set(e.shared) == set(names)]
         at_all = f" (p = {everything[0].p_value:.3g} for one law for all of them)" if everything else ""
         note = (f"the groups differ{at_all}, and the data do not say in which constant: they allow "
-                + " or ".join(f"sharing {words(order(e.shared))} (p = {e.p_value:.3g})" for e in largest))
+                + " or ".join(f"sharing {words(order(e.shared))} (p = {e.p_value:.3g})" for e in largest) + untested)
         return SharingVerdict(None, (), candidates, "", note)
     shared = order(chosen.shared)
     differ = tuple(c for c in names if c not in shared)
     if not shared:
-        note = f"the groups differ in {words(differ)}: every tie was rejected at the {alpha:g} level"
+        note = (f"the groups differ in {words(differ)}: every tie{' tested' if untested else ''} was rejected at the "
+                f"{alpha:g} level")
     elif not differ:
         note = f"nothing distinguishes the groups (p = {chosen.p_value:.3g} for one law for all of them)"
     else:
         how = "tying any more was rejected" if decided_by == "tests" else f"BIC by {margin:g} or more"
         note = (f"the groups differ in {words(differ)} and are not distinguished in {words(shared)} "
                 f"(p = {chosen.p_value:.3g} for that tie; {how})")
-    return SharingVerdict(shared, differ, candidates, decided_by, note)
+    return SharingVerdict(shared, differ, candidates, decided_by, note + untested)
 
 
 # =============================================================================
@@ -594,14 +698,24 @@ def sharing_verdict(sharing: Sharing, constants: Optional[Sequence[str]] = None,
 def group_parts(fit: GroupFit, new: Mapping[str, Runs]) -> Tuple[np.ndarray, np.ndarray]:
     """(the predictions on the fit scale, their parts) at every new setting, in stack_order: the
     parts have a row per fit setting and a column per new one, and the predictions' covariance
-    is sum_i w_i H_i^T H_i for variances w_i of the fit settings' means. With the fit's
-    `dispersion_design` they are everything group_heldout_statistic needs but the new runs."""
+    is sum_i w_i H_i^T H_i for variances w_i of the fit settings' means (and, for a law at its limit,
+    a row more: kepler.covariance_parts). With the fit's `dispersion_design` they are everything
+    group_heldout_statistic needs but the new runs."""
     design = fit.dispersion_design
     if not design or design.get("kind") != "groups":
         raise ValueError("this fit has no errors from runs: fit it with fit_group_runs")
     stack = _stack(new, fit.groups)
     centre, jac = _joint(fit, stack.index, stack.x)
-    return centre, np.asarray(design["influence"], dtype=np.float64) @ jac.T
+    parts = np.asarray(design["influence"], dtype=np.float64) @ jac.T
+    if not at_its_limit(fit):
+        return centre, parts
+    beyond = np.zeros(stack.settings)
+    for g, label in enumerate(fit.groups):
+        rows = np.flatnonzero(stack.index == g)
+        if len(rows):
+            one, at = fit.fit_for(label), [stack.x[rows]]
+            beyond[rows] = loose_errors(one, at, _on_link(one, at)[2])
+    return centre, np.vstack([parts, beyond])
 
 
 def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str, Runs], design: dict,
@@ -613,20 +727,22 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
     if design.get("space") != stack.space:
         raise ValueError(f"the law was fitted in {design.get('space')} space and the runs are in {stack.space}")
     centre = np.asarray(predicted, dtype=np.float64).ravel()
-    H = np.atleast_2d(np.asarray(parts, dtype=np.float64)).T          # m x K
     index, x, counts, s2, nu, z = _design_arrays(design)
     m, k = stack.settings, len(x)
-    if len(centre) != m or H.shape != (m, k):
+    H, own, said = without_the_open(parts, k)                         # m x K, m, m
+    if len(centre) != m or len(H) != m:
         raise ValueError("predictions, parts and the new settings must agree in size")
-    total = float(np.sum(nu))
+    total, tested = float(np.sum(nu)), int(np.sum(said))
     labels = [f"{stack.groups[g]}: {v:g}" for g, v in zip(stack.index, stack.x)]
+    note = "" if tested == m else not_said([label for label, there in zip(labels, said) if not there])
     if design["scatter"] == "pooled":
         variance = float(np.sum(nu * s2) / total) if total > 0 else None
         cov = (H * (variance / counts)) @ H.T if variance is not None else np.full((m, m), np.nan)
+        cov = cov + np.diag(np.where(said, own, np.inf))
         test = heldout_statistic(centre, cov, stack.centre, stack.counts, variance, total, x=stack.x)
         for point, label in zip(test.points, labels):
             point["label"] = label
-        return test
+        return dataclasses.replace(test, note=note) if test.note and note else test
     # varying: the function fitted again to the fit settings' runs and the new settings' runs
     all_index = np.concatenate([index, stack.index])
     all_counts = np.concatenate([counts, stack.counts])
@@ -641,14 +757,16 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
         return HeldoutTest(None, m, None, all_dof, reference, note="a prediction or a measurement is not finite")
     if all_dof <= 0 or not np.sum(all_nu * all_s2) > 0:
         return HeldoutTest(None, m, None, all_dof, reference, note="nothing says how uncertain one run is")
+    if not tested:
+        return HeldoutTest(None, m, None, all_dof, reference, note=note)
     at = np.arange(m)
 
     def statistic(beta, errors_fit, errors_new):
         per = np.exp(beta @ X.T) / all_counts
         d = errors_new - np.einsum("mk,...k->...m", H, errors_fit)
         cov = np.einsum("mk,...k,jk->...mj", H, per[..., :k], H)
-        cov[..., at, at] += per[..., k:]
-        return np.einsum("...m,...m->...", d, np.linalg.solve(cov, d[..., None])[..., 0]), cov
+        cov[..., at, at] += per[..., k:] + own
+        return over_its_errors(d[..., said], cov[..., said, :][..., said], len(parts) > k), cov
 
     beta = _variance_solve(all_s2, X, all_nu, slope)
     r = stack.centre - centre
@@ -663,24 +781,28 @@ def group_heldout_statistic(predicted: Sequence[float], parts, new: Mapping[str,
         q = float(stats.t.ppf(0.975, max(_sum_dof(X, all_nu, weights), 1.0)))
         points.append({"x": float(stack.x[i]), "label": labels[i], "observed": float(stack.centre[i]),
                        "predicted": float(centre[i]), "residual": float(r[i]),
-                       "z": float(r[i] / sd[i]) if sd[i] > 0 else None, "inside": bool(abs(r[i]) <= q * sd[i])})
+                       "z": float(r[i] / sd[i]) if sd[i] > 0 and said[i] else None,
+                       "inside": bool(abs(r[i]) <= q * sd[i] or not said[i])})
     if simulations <= 0:
         dof = max(all_dof - X.shape[1], 1.0)
-        return HeldoutTest(d2, m, float(stats.f.sf(d2 / m, m, dof)), dof, f"F({m}, {dof:g})", points)
-    rng = _seed(centre, stack.centre, stack.s2)
+        return HeldoutTest(d2, tested, float(stats.f.sf(d2 / tested, tested, dof)), dof, f"F({tested}, {dof:g})",
+                           points, note)
+    rng = _seed(nu * s2, stack.nu * stack.s2)
     errors = rng.standard_normal((simulations, k + m)) * np.sqrt(v / all_counts)
     chi = np.where(all_nu > 0, rng.chisquare(np.maximum(all_nu, 1.0), (simulations, k + m))
                    / np.maximum(all_nu, 1.0), 0.0)
+    if np.any(own):
+        errors[:, k:] += rng.standard_normal((simulations, m)) * np.sqrt(own)
     d2_s, _ = statistic(_variance_solve(v * chi, X, all_nu, slope), errors[:, :k], errors[:, k:])
     d2_s = np.where(np.isfinite(d2_s), d2_s, np.inf)
     p = float((1 + np.sum(d2_s >= d2 * (1 - 1e-12))) / (simulations + 1))
-    return HeldoutTest(d2, m, p, all_dof, reference, points)
+    return HeldoutTest(d2, tested, p, all_dof, reference, points, note)
 
 
 def group_heldout_test(fit: GroupFit, new: Mapping[str, Runs], simulations: int = 4000) -> HeldoutTest:
     """A law fitted by fit_group_runs against runs at settings it never saw, every group's at
     once (module docstring). `new` may hold some of the groups."""
-    if not fit.success:
+    if not fit.success or not np.all(np.isfinite(fit.covariance)):
         m = sum(r.settings for r in new.values())
         return HeldoutTest(None, m, None, fit.error_dof, "-", note=f"the fit failed: {fit.message}")
     centre, parts = group_parts(fit, new)

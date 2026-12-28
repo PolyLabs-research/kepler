@@ -48,9 +48,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
-from kepler.fitting import Fit, _columns, _gradient_fn, _variable_symbols, fit
+from kepler.fitting import Fit, _columns, _variable_symbols, fit
 from kepler.laws import LAWS, Law, get_law
 from kepler.likelihoods import Binomial
+from kepler.refine import gradient_fn
 
 
 @dataclass
@@ -115,7 +116,7 @@ def _curve(truth: Union[Fit, str, Law], params: Optional[Mapping[str, float]], x
         name, variables = law.name, law.variables
     n = len(next(iter(x.values()))) if isinstance(x, Mapping) else len(np.ravel(x))
     cols = _columns(x, variables, n)
-    value, _ = _gradient_fn(expr, symbols, _variable_symbols(variables))
+    value, _ = gradient_fn(expr, symbols, _variable_symbols(variables))
     y = value(cols, [values[str(s)] for s in symbols])
     if not np.all(np.isfinite(y)):
         raise ValueError("the truth is not finite at every x")

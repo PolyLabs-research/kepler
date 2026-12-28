@@ -178,6 +178,10 @@ class Overseer:
         Returns:
             ClassificationResult with ranked models and diagnostic info
         """
+        # The limits below are bare numbers, set on data like the specialists' training data. The data
+        # are looked at in units that make them so: x with a range of 10, y with a largest value of 1.
+        y, x, data = self._in_own_units(y, x, data)
+
         # Stage 1: Detect data type
         data_type, reasoning = self._detect_data_type(y, x, data)
         
@@ -197,6 +201,21 @@ class Overseer:
             reasoning=reasoning,
         )
     
+    @staticmethod
+    def _in_own_units(y, x, data):
+        """The same data with x (its zero kept) over a tenth of its range and every other column over
+        its largest value."""
+        def over(values, size):
+            values = np.asarray(values, dtype=np.float64)
+            return values / size if np.isfinite(size) and size > 0 else values
+
+        def largest(values):
+            values = np.asarray(values, dtype=np.float64)
+            return float(np.max(np.abs(values))) if values.size else 0.0
+
+        return (over(y, largest(y)), None if x is None or not len(x) else over(x, float(np.ptp(x)) / 10.0),
+                None if data is None else {k: over(v, largest(v)) for k, v in data.items()})
+
     def route(
         self,
         y: np.ndarray,

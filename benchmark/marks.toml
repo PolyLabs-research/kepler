@@ -345,3 +345,27 @@ others_ruled_out_more = 0.03
 # the time in every one of them (the looks: never). (The cells near a logarithm are reported, not
 # marked: there a true law was refused 11% to 13% of the time before, and 1% to 13% more now.)
 newly_refused_max = 0.005
+
+[units]
+# benchmark/units.py, registered run: salt 82 (no run has used it), 20 questions per cell, the 36
+# cells and five kinds of nonsense of the look (salt 81, 6 questions per cell, results/units-look.md).
+# Written 2026-12-25 after that look and before the registered run.
+#
+# The same runs read in ten units, x and y times anything from 1e-19 to 1e19, give the same answer
+# but for rounding, and rounding can turn a case that is on the line anyway: a law refused at one
+# end of the last digit and not at the other, two laws level in BIC. So: another law first, a law
+# refused in one unit and not in the first, a law's curve moved by over a thousandth of its standard
+# error, or a p by over 0.001, in at most one reading of 500 (the look: never, in 1,944 readings and
+# 17,496 fits); a band wider or narrower by over a thousandth in at most one of 100 (0.3%, the
+# largest by 0.17%, all of wrong laws fitted to data that never vary).
+best_otherwise_max = 0.002
+refused_otherwise_max = 0.002
+curve_off_max = 0.002
+chance_off_max = 0.002
+band_off_max = 0.01
+# A true law that its design determines is refused in at most one reading of 200 (the look: never).
+true_refused_max = 0.005
+# Nonsense, a constant that the data do not reach or a law that imitates another, is accepted, or
+# judged otherwise in another unit, at most once in 100 (the look: never in 300).
+nonsense_accepted_max = 0.01
+nonsense_otherwise_max = 0.01

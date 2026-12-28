@@ -47,6 +47,9 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   (constant, logarithmic, linear, power, exponential, exponential_area, logistic,
   shifted_power, and the probability laws below), a `Law`, or an equation whose Float literals
   are the constants (`"20.0*x**0.5"`). A zero literal is refused: SymPy drops `0.0 + x` to `x`.
+  An equation, or a `Law` that comes with one start only, is followed from its own numbers, a few
+  beside them, and places across the settings for a constant that is a place or a scale in x. Write
+  numbers that suit the data all the same; a law asked for by name finds its own.
 - `rank(fits, n, occam_window=6.0, min_r2=0.5)` is the rule `GalileoTools.discover_best` uses,
   now shared code. It refuses to compare fits of different data, weights or spaces.
 - `predict(fit, x, level=0.95)` returns the curve and its confidence band. A held-out
@@ -55,6 +58,41 @@ T_hat, low, high = predict(best, [48, 64, 128])   # 95% band from the covariance
   test of held-out points.
 - The MCP server gains `fit_skeleton`: a language model proposes an equation and gets its
   constants fitted. `verify_equation` never refits.
+
+### Units, and constants that the data do not reach
+
+The same measurements in metres and in nanometres get the same answer: the same law first, the same
+curve, bands and p, and constants that differ by the change of unit alone (`benchmark/units.py`: ten
+units, x times anything from 1e-15 to 1e15 and y from 1e-19 to 1e19). Give x and y in whatever unit they
+come in. Where x is counted from is another matter: a decay's amplitude belongs to x = 0, and with
+calendar years as x and a time constant of two years no computer number holds it. Such a fit fails, and
+says to give x from nearer the data.
+
+What a fit says of its own constants does not depend on the unit either (`kepler.solve`):
+
+- `f.ill_conditioned` is set, and `rank` does not let the law win, when the fit has not converged, when
+  the data cannot tell its constants apart ("constants not identifiable from these data"), or when a
+  constant's error is so large that the curve's slope says nothing at that distance.
+- A curve at its limit is not refused for that. A step sharper than the settings are apart fits the
+  better the sharper it is, for ever, and a decay that is over before the second setting the faster.
+  The curve and the other constants are settled all the same. The message says which constants the data
+  only bound, and between which settings they do not say how the curve goes ("the data only bound k, x0:
+  the curve is at its limit there; the data do not say how it goes between 4 and 5"). Their errors are as wide
+  as the data leave them: that of a step's place up to about the distance between two settings, that of its
+  steepness far larger than the steepness itself. The confidence band has no end between those settings
+  (`f.gaps`), and new runs there are left out of the held-out test, which says so. This is looked for in
+  laws of one variable. With several, such a fit is nearly always refused, and the message says that its
+  constants cannot be told apart.
+- How far such a constant may be off is found by going there. It is moved away from its value, the others
+  following, for as long as the curve passes the settings as well as the best one does, and the errors and
+  the band, beyond the last setting too, take in every curve on the way (`kepler.fitting.as_good_at(f, x)`
+  tells them at any x). That is also done where one setting has just caught the edge of a
+  step, if the curves on the way part by more than three errors between two settings or never end: there is a
+  best fit then, but the slopes at it give errors that are far too small. Where the noise is a tenth of the
+  step or more they often part by less. The errors are then those of the slopes at the best fit, and the step
+  may be far sharper than the error of its steepness says.
+- When a law that was refused fits better than the winner by more than the Occam window, `rank` says so
+  in its note, and `confident` is False.
 
 ### Repeated runs: error bars from the runs themselves
 
@@ -203,7 +241,9 @@ that grows; Poisson counts pay a little for it (0.8% to 1.7%, where one dispersi
 - Times that are sometimes only bounds (a run that hit its cap before the event) take
   `likelihood="censored"`: one row per run, `censored` marking the bounds, each time
   log-normal about the law with a fitted spread (`Fit.nuisance["log_spread"]`). Dropping the
-  bounds, or reading them as times, biases a growth law low; this uses both.
+  bounds, or reading them as times, biases a growth law low; this uses both. The spread comes from
+  the same few times, so errors and bands are those of a t with as many degrees of freedom as events
+  are left over (`Fit.error_dof`).
 
 ### Several variables, and several groups
 
@@ -243,9 +283,15 @@ or by simulation when the scatter varies), which does not depend on how the law 
 distinguished": BIC's pick between two patterns with as many constants each is a coin's when
 the data cannot tell them apart.
 
-Compare the groups' level inside the data. A power law's amplitude is its value at x = 1, an
-exponential's at x = 0, usually far from anything measured, where it trades off with the
-exponent. `anchor="centre"` (or a value of x) writes the law about a point inside the data,
+Whether two power laws share an amplitude is a question about x = 1, and that is another place in
+metres than in kilometres. So `compare_sharing_runs` and `compare_sharing` count x in units of the
+middle setting unless told otherwise (`anchor="unit"`; None asks at the law's own origin), and say so
+in `Sharing.anchor`. An exponential's amplitude, its value at x = 0, is the same in every unit, and is
+left alone.
+
+To compare the groups' level inside the data for any law, use `anchor="centre"` (or a value of x). A
+power law's amplitude is its value at x = 1, an exponential's at x = 0, usually far from anything
+measured, where it trades off with the exponent. The anchor writes the law about a point inside the data,
 `a*(x/16)**b` for `a*x**b`, so that its first constant is the law's value there:
 
 ```python

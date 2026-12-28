@@ -61,7 +61,9 @@ from features import (
     compute_multivariate_features,
 )
 from expression import (
+    X,
     ExpressionParseError,
+    curve_to_string,
     expression_to_string,
     format_ar_equation,
     format_ode_equation,
@@ -74,6 +76,7 @@ from expression import (
 from normalize import fit_normalization
 from refine import (
     cancellation_ratio,
+    compile_numpy,
     count_constants,
     r_squared,
     refine_ar,
@@ -82,7 +85,7 @@ from refine import (
     rmse as _rmse,
 )
 # The refine/expression/normalize shims above have put the kepler package on the path.
-from kepler.ranking import MIN_R2, OCCAM_WINDOW, bic as _bic, occam_order
+from kepler.ranking import MIN_R2, OCCAM_WINDOW, R2_TOLERANCE, bic as _bic, occam_order
 
 # Running a specialist needs torch and a trained checkpoint.
 _DISCOVERY_AVAILABLE = False
@@ -674,7 +677,7 @@ class GalileoTools:
                 except Exception as e:
                     rows.append({"success": False, "model_used": model_name, "tier": t, "error": str(e)})
 
-            ranked, best, best_entry, note = self._rank_candidates(rows, n)
+            ranked, best, best_entry, note = self._rank_candidates(rows, n, float(np.max(np.abs(y_arr))))
             if best is None:
                 return {"error": "No specialist produced a usable fit", "candidates": ranked}
 
@@ -690,9 +693,9 @@ class GalileoTools:
         except Exception as e:
             return {"error": f"Ranked discovery failed: {str(e)}"}
 
-    def _rank_candidates(self, rows: List[Dict[str, Any]], n: int):
+    def _rank_candidates(self, rows: List[Dict[str, Any]], n: int, size: float = 0.0):
         """
-        Score candidate results by BIC and apply the selection rule.
+        Score candidate results by BIC and apply the selection rule. `size`: the largest y.
 
         Returns (entries, best_row, best_entry, note): every candidate's score
         entry, the winning result row and its entry, and the reason.
@@ -722,13 +725,15 @@ class GalileoTools:
             elif rmse_v is None or not np.isfinite(rmse_v):
                 entry["reason"] = r.get("postprocess_error") or "no fit"
             else:
-                entry["bic"] = _bic(n * float(rmse_v) ** 2, n, entry["n_constants"])
+                # What rounding alone leaves of an equation that holds exactly says nothing.
+                rounding = 16 * np.finfo(float).eps * size
+                entry["bic"] = _bic(n * max(float(rmse_v), rounding) ** 2, n, entry["n_constants"])
                 r2_v = fit.get("r2")
                 if entry["ill_conditioned"]:
                     entry["reason"] = "ill-conditioned fit (cancelling terms)"
                 elif track == "stochastic" and not fit.get("stationary", True):
                     entry["reason"] = "non-stationary AR fit"
-                elif r2_v is not None and (not np.isfinite(r2_v) or r2_v < 0.0):
+                elif r2_v is not None and (not np.isfinite(r2_v) or r2_v < -R2_TOLERANCE):
                     # Worse than predicting the mean: a diverged ODE trajectory
                     # or a template that cannot bend to the data. Its BIC is
                     # kept so it still sorts and can serve as a last resort.
@@ -952,9 +957,9 @@ class GalileoTools:
                     out["fit"] = fit
                 else:
                     out["fit"] = self._fit_metrics(expr_n, x_n, y_n, y_scale)
-                tol = 1e-9 * (abs(y_scale) + abs(norm.y_shift) + 1.0)
-                readable = prune_small_terms(norm.readable_inverse(expr_n), tol)
-                out["equation"] = expression_to_string(readable)
+                readable = prune_small_terms(norm.readable_inverse(expr_n), x_arr, float(np.max(np.abs(y_arr))))
+                fitted = np.broadcast_to(norm.inverse_y(compile_numpy((X,), expr_n)(x_n)), x_arr.shape)
+                out["equation"] = curve_to_string(readable, x_arr, fitted, norm.readable_inverse(expr_n, about=True))
                 out["equation_normalized"] = expression_to_string(expr_n)
 
             elif domain == "timeseries":
@@ -1065,8 +1070,10 @@ class GalileoTools:
             max_error = float(np.max(errors))
             r2 = float(r_squared(y_predicted, y_observed))
             
-            y_range = float(np.max(y_observed) - np.min(y_observed))
-            relative_error = rmse / y_range if y_range > 1e-8 else rmse
+            # Beside how far y ranges, or beside y itself where it does not range.
+            y_range, largest = float(np.ptp(y_observed)), float(np.max(np.abs(y_observed)))
+            beside = y_range if y_range > 1e-12 * largest else largest
+            relative_error = rmse / beside if beside > 0 else (0.0 if rmse < 1e-12 else np.inf)
             
             # Determine match
             match = relative_error < tolerance
@@ -1147,7 +1154,7 @@ class GalileoTools:
         
         # Check for exponential behavior
         if np.all(y > 0):
-            log_y = np.log(y + 1e-10)
+            log_y = np.log(y)
             log_linearity = np.corrcoef(x, log_y)[0, 1] ** 2
             is_exponential = log_linearity > 0.95
         else:
@@ -1156,7 +1163,7 @@ class GalileoTools:
         # Check for polynomial behavior
         poly_fit = np.polyfit(x, y, 3)
         poly_pred = np.polyval(poly_fit, x)
-        poly_error = np.mean((y - poly_pred) ** 2) / (np.var(y) + 1e-8)
+        poly_error = np.mean((y - poly_pred) ** 2) / (np.var(y) or 1.0)
         is_polynomial = poly_error < 0.1
         
         # Decision logic

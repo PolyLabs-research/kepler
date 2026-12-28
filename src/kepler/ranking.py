@@ -17,7 +17,10 @@ GalileoTools instance:
     confident      the winner reaches R^2 >= min_r2, or it has no x in it (a
                    constant): R^2 measures the variation a law explains beyond
                    a constant, so it is 0 for the constant itself, which wins
-                   only when no richer law earns its extra constants
+                   only when no richer law earns its extra constants. And no law
+                   that was refused for its constants does better by more than
+                   the Occam window: then something is there that the winner
+                   does not have, and `note` says which law shows it
 
 BIC only compares fits of the same data: the same points, the same weights,
 the same space (linear or log) and the same likelihood (Fit.neg2loglik has a
@@ -128,10 +131,13 @@ def bic_from(neg2loglik: float, n: int, k: int) -> float:
 
 def _overdispersion(fits: Sequence[Any]) -> float:
     """The shared factor c (module docstring): 1 unless every fit has known, inflatable errors.
-    For counts (binomial, Poisson) `rss` is the deviance, so c is the quasi-likelihood's."""
+    For counts (binomial, Poisson) `rss` is the deviance, so c is the quasi-likelihood's, for each degree
+    of freedom of the rows that can scatter (Fit.error_scale)."""
     if not fits or not all(getattr(f, "inflate", False) for f in fits):
         return 1.0
-    reduced = [f.rss / f.dof for f in fits if f.success and f.dof > 0 and _finite(f.rss)]
+    counts = [getattr(f, "likelihood", "gaussian") != "gaussian" and _finite(f.error_scale) for f in fits]
+    reduced = [f.error_scale if one else f.rss / f.dof for f, one in zip(fits, counts)
+               if f.success and f.dof > 0 and _finite(f.rss)]
     return max(1.0, min(reduced)) if reduced else 1.0
 
 
@@ -226,6 +232,11 @@ def rank(
         note += f"; chosen over a richer law within the {occam_window:g}-point Occam window"
     if not confident:
         note = f"low confidence: {note}, below r2 = {min_r2:g}"
+    refused = [e for e in rest if e.bic is not None and e.fit.success and e.bic < best.bic - occam_window]
+    if refused:
+        confident = False
+        note = (f"low confidence: {note}; {refused[0].name} does better by {best.bic - refused[0].bic:.3g} BIC "
+                f"points, but was refused ({refused[0].reason})")
     if c > 1.0:
         note += f"; scatter {c:.2g}x the stated errors, so BIC differences are divided by {c:.2g}"
     return Ranking(ordered, best, note, confident, occam_window, min_r2, c)

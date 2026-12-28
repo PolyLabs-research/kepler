@@ -2,6 +2,7 @@
 that confirmed it. Known answers."""
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 from kepler import find_integer_laws
@@ -145,3 +146,19 @@ def test_a_lattice_rule_tied_to_a_one_dimensional_one():
     laws = find_integer_laws(n, [2 * rule_period(90, m) for m in n])
     assert laws[0].expression == "2*P90(n)"
     assert not any(law.expression == "2*2^v(n)*(2^sord(n) - 1)" for law in laws)
+
+
+def test_sizes_with_a_common_factor_do_not_change_the_law():
+    """y = n at n = 5, 10, 15 ... is also lcm(n, 5) there, and y = 2n is 2 lcm(n, 5)."""
+    for step in (2, 5, 7, 12):
+        n = range(step, 12 * step + 1, step)
+        assert best(n, list(n)).expression == "n"
+        assert best(n, [2 * m for m in n]).expression == "2*n"
+        assert best(n, [m * m + 1 for m in n]).expression == "n^2 + 1"
+
+
+def test_numbers_of_every_kind():
+    n = np.array([6, 10, 15, 28, 44, 90, 256])
+    for kind in (np.int64, np.int32, float, np.float64, Fraction, int):
+        assert best(n, [kind(int(m)) ** 2 for m in n]).expression == "n^2"
+    assert best(n, 9 * n - 40).expression == "9*n - 40" and best(n, n ** 3).expression == "n^3"
