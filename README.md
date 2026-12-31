@@ -1,6 +1,18 @@
 # Kepler
 
-Kepler finds closed-form laws in numerical data. It has two halves:
+**Can Kepler rediscover its namesake's third law from nine orbits?**
+
+Give the library the size of each orbit and the time it takes to go around the Sun.
+Which formula best connects them?
+
+![Orbital period plotted against semi-major axis on logarithmic scales. The eight planets and Pluto fall close to a line with slope 1.5002.](benchmark/orbits.svg)
+
+For the [eight planets and Pluto](benchmark/data/planets.csv), Kepler ranked a power law
+first. The [fitted exponent](benchmark/results/realdata-run6.md#laws-with-known-answers)
+was **1.5002**, with a 95% confidence interval from 1.4980 to 1.5024. Kepler's third law
+predicts 1.5.
+
+The project combines a library for finding closed-form laws with a tool for proposing them.
 
 - **The `kepler` library** (`src/kepler`) is the classical half. It fits a law's constants
   with error bars, ranks rival laws, predicts with a confidence band, and says before an
